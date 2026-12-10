@@ -1,0 +1,12 @@
+.venv/
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env
+.DS_Store
+postgres_data/
+redis_data/

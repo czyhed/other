@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!requirements.txt
+!workbench/
+!workbench/*.py
+!workbench/schema.sql
+workbench/__pycache__/

@@ -1,0 +1,17 @@
+AJAZZ AI 工作台 Windows x64 轻量测试版
+
+启动与验收
+1. 退出旧版工作台，把整个 ZIP 解压到一个新的本地短目录，例如 C:\AJLite。保留旧版和员工数据。双击 AJAZZWorkbench.exe，在工作台登录页点击“使用钉钉登录”。在随即打开的 Edge 或 Chrome 网页上完成扫码，工作台会自动打开。看到输入框后发送一条消息。登录需要能访问企业 HTTPS 服务。
+2. 用同一员工账号打开已有 cc，核对一条旧消息并继续聊天。新建机器人，发送消息，退出重开后确认两边各自的历史。若页面显示 storage_unavailable，请保留工作区，记录发生时间与所选机器人，供排查。
+3. 请机器人在员工文件夹新建一份带有独特短句的文本，再读回并按短句搜索。请另开对话查询当天一条公开信息，核对来源链接和日期。公开搜索词会发送给 Exa，请只用公开关键词。
+4. Windows 10 22H2 x64、Windows 11 x64 请分别测试。若系统拒绝启动，请运行同目录 CHECK-WINDOWS.cmd，记录 Windows build、报错及双击的文件名。反馈时请隐去二维码、账号和真实聊天。
+
+包内运行时与可选组件
+核心随包提供 x64 CPython、员工聊天依赖、Electron、Git/Bash 和 ripgrep，无需另装系统 Python。登录时仍需要企业网络。解压后文件占用比 ZIP 大。
+额外 Python 依赖、完整 Python 标准库、独立 Chromium、FFmpeg、Node、npm、pnpm、gh、BWS、CUA 驱动可分别恢复。release-bytecode 为原版预编译缓存。恢复原有可选文件会增加磁盘占用。可选本地语音模型的权重由管理员预置，恢复语音引擎本身不包含模型权重。
+双击 Restore-Components.cmd 查看组件，或在解压目录的终端使用：
+  .\Restore-Components.cmd list
+  .\Restore-Components.cmd configure --source "D:\Workbench\Components"
+  .\Restore-Components.cmd install ffmpeg
+  .\Restore-Components.cmd verify ffmpeg
+目录来源下应有 WebSlim-RC1 子目录。也可指定原始 AJAZZ-Workbench-x64-WebSlim-RC1.zip 的绝对路径，或管理员提供的 HTTPS 组件仓库地址。程序会校验版本与文件摘要。新电脑使用可选功能前须备好匹配的来源，并保证解压目录对当前用户可写。随包不包含公共下载服务器地址。

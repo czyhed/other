@@ -1,0 +1,42 @@
+{
+  "authorize": {
+    "method": "GET",
+    "path": "/api/workbench/auth/authorize",
+    "query": {
+      "redirect_uri": "<callback>",
+      "state": "<state>",
+      "code_challenge": "<challenge>",
+      "code_challenge_method": "S256"
+    },
+    "response": { "status": 200, "mediaType": "text/html" }
+  },
+  "decision": {
+    "method": "POST",
+    "target": "same authorize URL",
+    "mediaType": "application/x-www-form-urlencoded",
+    "response": { "status": 303, "location": "<callback>" }
+  },
+  "scenarios": {
+    "success": {
+      "form": { "decision": "confirm" },
+      "callbackQuery": { "state": "<state>", "code": "<code>" },
+      "exchange": {
+        "method": "POST",
+        "path": "/api/workbench/auth/exchange",
+        "mediaType": "application/json",
+        "body": { "code": "<code>", "redirect_uri": "<callback>", "code_verifier": "<verifier>", "state": "<state>" },
+        "response": { "status": 200, "body": { "access_token": "<bearer>", "token_type": "Bearer" } },
+        "replay": { "status": 400, "body": { "error": "invalid_grant" } }
+      },
+      "me": {
+        "method": "GET",
+        "path": "/api/workbench/me",
+        "headers": { "Authorization": "Bearer <bearer>" },
+        "response": { "status": 200, "body": { "id": "demo-employee", "name": "模拟员工", "department": "演示部门", "workspace_id": "00000000-0000-4000-8000-000000000002", "assigned": [] } }
+      }
+    },
+    "denied": { "form": { "decision": "deny" }, "callbackQuery": { "state": "<state>", "error": "access_denied" } },
+    "expired": { "form": { "decision": "confirm" }, "callbackQuery": { "state": "<state>", "error": "expired" } },
+    "cancelled": { "form": { "decision": "cancel" }, "callbackQuery": { "state": "<state>", "error": "cancelled" } }
+  }
+}

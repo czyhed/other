@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>AJAZZ AI 工作台</title>
+  <link rel="icon" type="image/png" href="brand/ajazz.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="brand/ajazz.png" alt="" width="40" height="40"><strong>AJAZZ</strong><span>AI WORKSPACE</span></div>
+    <span class="header-label">企业工作台</span>
+  </header>
+  <main>
+    <div class="campaign">
+      <div class="campaign-copy"><p class="eyebrow" lang="en">AI SHORTCUT</p><p class="slogan">让好的想法，即可发生</p></div>
+      <img class="key-switch" src="brand/key-switch.webp" alt="橙色 AI 键帽与机械轴体的分解图" width="660" height="473">
+    </div>
+    <section id="gate" aria-labelledby="heading">
+      <div class="workspace-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <h1 id="heading">登录 AI 工作台</h1>
+      <p id="detail" role="status" aria-live="polite">使用企业钉钉账号，进入你的 AI 工作台。</p>
+      <div class="actions">
+        <button id="login" class="primary" disabled>使用钉钉登录<svg class="launch" aria-hidden="true" viewBox="0 0 20 20"><path d="M5 15 15 5M7 5h8v8"/></svg></button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

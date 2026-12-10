@@ -1,0 +1,47 @@
+name: enterprise-workbench
+x-backend: &backend
+  build: .
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_DB: workbench
+    POSTGRES_USER: workbench
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    WORKBENCH_MODELS: ${WORKBENCH_MODELS:-[]}
+    WORKBENCH_MODEL_API_KEY: ${WORKBENCH_MODEL_API_KEY:-}
+    PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
+    DINGTALK_APP_ID: ${DINGTALK_APP_ID:?set DINGTALK_APP_ID}
+    DINGTALK_APP_SECRET: ${DINGTALK_APP_SECRET:?set DINGTALK_APP_SECRET}
+    DINGTALK_CORP_ID: ${DINGTALK_CORP_ID:?set DINGTALK_CORP_ID}
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: workbench
+      POSTGRES_USER: workbench
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, workbench, -d, workbench]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+  init:
+    <<: *backend
+    command: [python, -m, workbench.cli, init-db]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:8766:8000"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+volumes:
+  data:

@@ -1,0 +1,45 @@
+name: hermes-validation-workbench
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: workbench
+      POSTGRES_USER: workbench
+      POSTGRES_PASSWORD: ${WORKBENCH_DB_PASSWORD:?set a private database password}
+    volumes:
+      - metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, workbench, -d, workbench]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    user: '${WORKBENCH_UID:?set host uid}:${WORKBENCH_GID:?set host gid}'
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WORKBENCH_ROOT: ${WORKBENCH_ROOT:?set absolute native edition root}
+      WORKBENCH_DB_PASSWORD: ${WORKBENCH_DB_PASSWORD:?set a private database password}
+    volumes:
+      - type: bind
+        source: ${WORKBENCH_ROOT}/bundle
+        target: /edition/bundle
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${WORKBENCH_ROOT}/skills
+        target: /edition/skills
+        bind: {create_host_path: false}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports: ['127.0.0.1:8765:8765']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/workspace', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+volumes:
+  metadata:

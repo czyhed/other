@@ -1,0 +1,16 @@
+{
+  "hideRequestText": true,
+  "requestArchive": false,
+  "requestArchiveLocal": false,
+  "gatewayConversations": false,
+  "quotaReads": "asked",
+  "otel": {
+    "enabled": false,
+    "endpoint": "",
+    "headers": {},
+    "metrics": false,
+    "bodies": false,
+    "bodiesWhole": false,
+    "sessions": false
+  }
+}

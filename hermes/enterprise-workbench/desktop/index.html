@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"><title>企业工作台</title><link rel="stylesheet" href="style.css"><script defer src="renderer.js"></script></head>
+<body><main>
+<header><span class="badge" aria-hidden="true">工</span><span>企业工作台</span></header>
+<section><h1 id="heading">员工登录</h1><p id="detail">请在系统浏览器中使用企业账号登录。</p></section>
+<details id="workspace" hidden><summary>我的默认工作区</summary><dl><dt>工作区 ID</dt><dd id="workspace-id"></dd><dt>企业分配的 Skill</dt><dd id="assigned"></dd></dl></details>
+<div class="actions"><button id="login" disabled>使用钉钉登录</button><button id="enter" hidden>进入工作台</button><button id="logout" class="secondary" hidden>退出登录</button></div>
+<p role="status" id="notice" aria-live="polite"></p>
+</main></body></html>

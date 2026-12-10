@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "session": {"method":"POST","path":"/model/v1/session","bearer":"desktop","response":{"workspace_id":"32e58118-a057-4823-8dc9-ac4ca25787fd","models":["company-chat"],"model":"company-chat","access_token":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","expires_in":3600}},
+  "chat": {"method":"POST","path":"/model/v1/chat/completions","bearer":"inference","request":{"model":"company-chat","messages":[{"role":"user","content":"你好"}],"stream":true},"sse":["data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"你好\"}}]}\n\n","data: [DONE]\n\n"]},
+  "errors": {"invalid_session":401,"model_denied":403,"model_unconfigured":503,"model_unavailable":503,"invalid_request":400,"too_large":413}
+}

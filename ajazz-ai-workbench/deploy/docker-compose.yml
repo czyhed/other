@@ -1,0 +1,67 @@
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment:
+      APP_ENV: development
+      APP_NAME: AJAZZ AI Workbench
+      LOG_LEVEL: INFO
+      DATABASE_URL: postgresql+asyncpg://ajazz:ajazz@postgres:5432/ajazz_workbench
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: '["http://localhost:8000","http://localhost:5173","http://localhost:5174"]'
+      GATEWAY_CONTRACT_VERSION: gateway.v1
+      MODEL_POLICY_SOURCE: test-only-unconfigured
+      # Only the API receives DingTalk configuration exported by the operator.
+      DINGTALK_APP_KEY:
+      DINGTALK_APP_SECRET:
+      DINGTALK_CORP_ID:
+      DINGTALK_CALLBACK_URL:
+      ADMIN_ENTERPRISE_ID:
+      ADMIN_ORIGIN:
+      ADMIN_SUPERUSER_USERNAME:
+      ADMIN_SUPERUSER_PASSWORD_HASH:
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../backend/app:/app/app
+      - ../backend/migrations:/app/migrations
+      - ../backend/alembic.ini:/app/alembic.ini
+    command: uvicorn ajazz_workbench.main:app --app-dir app --no-access-log --lifespan on --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ajazz_workbench
+      POSTGRES_USER: ajazz
+      POSTGRES_PASSWORD: ajazz
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ajazz -d ajazz_workbench"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,8 @@
+{
+  "name": "hermes-enterprise-login",
+  "productName": "企业工作台",
+  "version": "0.1.0",
+  "private": true,
+  "main": "windows-entry.mjs",
+  "scripts": {"test": "node --test test/*.test.cjs"}
+}
