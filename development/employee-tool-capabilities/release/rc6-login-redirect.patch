@@ -1,0 +1,405 @@
+--- a/enterprise-workbench/desktop/windows-entry.mjs
++++ b/enterprise-workbench/desktop/windows-entry.mjs
+@@ -29,7 +29,7 @@
+   }
+   env.PATH = path.join(env.SystemRoot, 'System32')+';'+env.SystemRoot;
+   const pythonEnv = {PYTHONPATH:[repo, path.join(payload, runtime.sitePackages)].join(path.delimiter), PYTHONNOUSERSITE:'1'};
+-  return {root, config:path.join(resources,'enterprise/config.json'), desktop:app.getAppPath(),
++  return {root, env, config:path.join(resources,'enterprise/config.json'), desktop:app.getAppPath(),
+     supervisor:path.join(resources,'enterprise/owned_gateway.py'),
+     async prepare(boot, workspace, signal) {
+       await run(python, ['-P', path.join(resources,'enterprise/validation_profile.py'), boot.base, 'employee', boot.skills, JSON.stringify(boot.policy)],
+@@ -40,13 +40,24 @@
+   };
+ }
+ 
+-async function startFromLoginPage(session, login, describeError) {
++function desktopEnvironment(env, boot) {
++  return {...env, ...boot.env, PYTHONNOUSERSITE:'1', PYTHONDONTWRITEBYTECODE:'1', HERMES_DESKTOP_SKIP_QUIT_CONFIRM:'1'};
++}
++
++function enterWorkspace(env) {
++  for (const key of Object.keys(process.env)) if (!Object.hasOwn(env, key)) delete process.env[key];
++  Object.assign(process.env, env);
++  process.chdir(env.HERMES_DESKTOP_CWD);
++}
++
++async function startFromLoginPage(session, login, describeError, desktopOpened) {
+   let notice = '';
+   while (await login.waitForLoginClick(app, notice)) {
+     try {
+       await session.start();
+       return true;
+     } catch (error) {
++      if (desktopOpened()) throw error;
+       notice = describeError(error);
+     }
+   }
+@@ -64,6 +75,8 @@
+     app.setPath('userData', runtime.root);
+     if (!app.requestSingleInstanceLock()) app.exit(0);
+     else {
++      const shell = Promise.withResolvers();
++      let desktopOpened = false;
+       managed.registerCatalogIpc(electron, runtime.desktop, () => currentCatalog);
+       session = native.nativeSession(electron, {
+         createWorkbench:() => {
+@@ -71,13 +84,21 @@
+           return new controller.Workbench({origin, deployment:true,
+             openBrowser:(url, signal) => windows.openPrivateLogin(url, runtime.root, signal)});
+         },
+-        async startGateway(envelope, signal, fetchRelease, connect) {
++        async startGateway(envelope, signal, fetchRelease, connect, pinWorkspace) {
+           stage = 'profile';
+           const workspace = envelope.profile.workspace_id;
+           const boot = windows.prepareEmployee(runtime.root, envelope, origin, workspace);
++          if (login && !desktopOpened) {
++            // Electron can paint once its workspace paths are fixed. Gateway attachment
++            // still waits for the profile checks and the supervisor's ready signal.
++            enterWorkspace(desktopEnvironment(runtime.env, boot));
++            pinWorkspace();
++            desktopOpened = true;
++            shell.resolve(true);
++          }
+           const prepared = await runtime.prepare(boot, workspace, signal);
+           stage = 'gateway';
+-          const env = {...prepared.env, ...boot.env, PYTHONNOUSERSITE:'1', PYTHONDONTWRITEBYTECODE:'1', HERMES_DESKTOP_SKIP_QUIT_CONFIRM:'1'};
++          const env = desktopEnvironment(prepared.env, boot);
+           const bridge = await managed.openCatalog({base:boot.base, trust:configuration.catalog_trust, fetchRelease,
+             connect, signal, python:prepared.python, grant:envelope.modelSession?.access_token});
+           let stop;
+@@ -89,11 +110,9 @@
+             stop = await gateway.startGateway(prepared.python, runtime.supervisor,
+               {...env,...prepared.gatewayEnv,...boot.gatewayEnv,...(bridge.port ? {WORKBENCH_CATALOG_PORT:String(bridge.port)} : {})},
+               boot.env.HERMES_DESKTOP_CWD, 'ignore', signal);
+-            if (firstLaunch) {
+-              for (const key of Object.keys(process.env)) if (!Object.hasOwn(env, key)) delete process.env[key];
+-              Object.assign(process.env, env);
+-              process.chdir(boot.env.HERMES_DESKTOP_CWD);
+-              firstLaunch = false;
++            if (!desktopOpened) {
++              enterWorkspace(env);
++              desktopOpened = true;
+             } else process.env.WORKBENCH_MODEL_POLICY = boot.env.WORKBENCH_MODEL_POLICY;
+             currentCatalog = bridge.catalog;
+             currentCatalog.start();
+@@ -101,18 +120,32 @@
+           } catch (err) { await release(); throw err; }
+         },
+       });
+-      let firstLaunch = true;
+       stage = 'login';
++      let startup;
+       if (login) {
+-        if (!await startFromLoginPage(session, login, error => windows.launchFailureMessage(stage, error))) {
++        const starting = startFromLoginPage(session, login,
++          error => windows.launchFailureMessage(stage, error), () => desktopOpened);
++        if (!await Promise.race([starting, shell.promise])) {
+           await session.close();
+           app.exit(0);
+           return;
+         }
++        startup = starting.then(() => undefined, error => {
++          throw new auth.UserError(windows.launchFailureMessage(stage, error));
++        });
++        // The main bundle consumes this promise inside the same process. Keep an
++        // observer attached in case preparation fails while that bundle is loading.
++        startup.catch(() => {});
++        app[Symbol.for('ajazz.employeeGatewayStartup')] = startup;
+       } else await session.start();
+-      stage = 'desktop';
++      try {
++        await import(pathToFileURL(path.join(runtime.desktop, 'dist/electron-main.mjs')).href);
++      } catch (error) {
++        stage = 'desktop';
++        throw error;
++      }
+       session.attach();
+-      await import(pathToFileURL(path.join(runtime.desktop, 'dist/electron-main.mjs')).href);
++      startup?.catch(error => app.whenReady().then(() => session.retryStartup(error.message)));
+     }
+   } catch (error) {
+     await session?.close();
+--- a/enterprise-workbench/desktop/session.cjs
++++ b/enterprise-workbench/desktop/session.cjs
+@@ -68,11 +68,16 @@
+         const released = this.#release(state);
+         this.onExpired(released);
+       }});
++      const pinWorkspace = () => {
++        abort.signal.throwIfAborted();
++        // The open renderer is bound to this workspace even if its gateway fails.
++        this.#workspace = workspace;
++      };
+       state.stopGateway = await this.startGateway(envelope, abort.signal,
+         id => ctl.catalogRequest(workspace, id, abort.signal),
+-        (id, action) => ctl.catalogRequest(workspace, id, abort.signal, action));
+-      abort.signal.throwIfAborted();
+-      this.#workspace = workspace;
++        (id, action) => ctl.catalogRequest(workspace, id, abort.signal, action),
++        pinWorkspace);
++      pinWorkspace();
+     })();
+     try { await state.starting; } catch (error) { await this.#release(state); throw error; }
+   }
+--- a/enterprise-workbench/desktop/native-session.cjs
++++ b/enterprise-workbench/desktop/native-session.cjs
+@@ -12,14 +12,16 @@
+   }
+   app.on('browser-window-created', (_, window) => { if (locked) lock(window); });
+   const session = new DesktopSession({...options, onExpired: cleanup => {
+-    if (!ready || quitting) return;
++    beginRecovery('登录已到期，请重新扫码。当前草稿已保留。', cleanup);
++  }});
++  function beginRecovery(message, cleanup) {
++    if (!ready || quitting || recovery) return;
+     locked = true;
+     process.emit('workbench-gateway-paused');
+     BrowserWindow.getAllWindows().forEach(lock);
+-    recovery ??= recover(cleanup).catch(() => app.quit()).finally(() => { recovery = undefined; });
+-  }});
+-  async function recover(cleanup) {
+-    let message = '登录已到期，请重新扫码。当前草稿已保留。';
++    recovery = recover(message, cleanup).catch(() => app.quit()).finally(() => { recovery = undefined; });
++  }
++  async function recover(message, cleanup) {
+     await cleanup;
+     while (!quitting) {
+       const {response} = await dialog.showMessageBox({type:'warning', title:'AJAZZ AI 工作台',
+@@ -47,6 +49,7 @@
+   return {
+     start:() => session.start(),
+     close:() => session.close(),
++    retryStartup:message => beginRecovery(message),
+     attach() {
+       ready = true;
+       const check = () => session.resume();
+--- a/enterprise-workbench/desktop/test/session.test.cjs
++++ b/enterprise-workbench/desktop/test/session.test.cjs
+@@ -45,6 +45,57 @@
+   const promise = new Promise(done => {resolve=done;});
+   return {promise,resolve};
+ }
++
++test('a gateway failure after the workspace opens can recover only as that employee', async t => {
++  const app = new EventEmitter();
++  app.whenReady = () => Promise.resolve();
++  const attempts = [workspace, other, workspace];
++  const notices = new EventEmitter();
++  const restored = deferred();
++  const launches = [];
++  const draft = {
++    enabled: true,
++    isEnabled() { return this.enabled; },
++    isDestroyed: () => false,
++    setEnabled(value) { this.enabled = value; if (value) restored.resolve(); },
++  };
++  const session = nativeSession({app, powerMonitor: new EventEmitter(), BrowserWindow: {getAllWindows: () => [draft]}, dialog: {
++    showMessageBox: ({message}) => {
++      const answer = deferred();
++      notices.emit('prompt', {message, answer});
++      return answer.promise;
++    },
++  }}, {
++    createWorkbench: () => ({
++      expiresAt: Date.now() + 1_800_000,
++      loginAndLaunch: async () => ({profile: {workspace_id: attempts.shift()}}),
++      logout: async () => {},
++    }),
++    startGateway: async (envelope, _signal, _fetchRelease, _connect, pinWorkspace) => {
++      launches.push(envelope.profile.workspace_id);
++      pinWorkspace();
++      if (launches.length === 1) throw new Error('gateway launch failed');
++      return async () => {};
++    },
++  });
++  t.after(() => session.close());
++  await assert.rejects(session.start(), /gateway launch failed/);
++  session.attach();
++
++  const firstPrompt = once(notices, 'prompt');
++  session.retryStartup('网关启动失败');
++  const [first] = await firstPrompt;
++  assert.equal(first.message, '网关启动失败');
++  assert.equal(draft.enabled, false);
++  const secondPrompt = once(notices, 'prompt');
++  first.answer.resolve({response: 0});
++  const [second] = await secondPrompt;
++  assert.match(second.message, /原员工/);
++  assert.equal(draft.enabled, false);
++  second.answer.resolve({response: 0});
++  await restored.promise;
++  assert.deepEqual(launches, [workspace, workspace]);
++});
+ 
+ test('wake after expiry locks the live draft; only the original employee can resume, and quit tears down once', async t => {
+   let current = workspace, logins = 0, stops = 0, scans = 0;
+--- a/apps/desktop/electron/main.ts
++++ b/apps/desktop/electron/main.ts
+@@ -1925,7 +1925,7 @@
+   if (!backend.command) {throw new Error('The employee workspace runtime is unavailable. Please sign in again.')}
+   return runGatewayEnsure({ ...backend, env: desktopBackendSpawnEnv(backend.env || {}) }, resolveHermesCwd(), HERMES_HOME,
+     profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: 'default' }), { label: 'hermes gateway attach' })
+-}) : null
++}, Reflect.get(app, Symbol.for('ajazz.employeeGatewayStartup')) as Promise<void> | undefined) : null
+ const profileDeletionGate = new ProfileDeletionGate()
+ let macGuardResult: MacApplicationsGuardResult | null = null
+ 
+--- a/apps/desktop/electron/employee-workspace-gateway.ts
++++ b/apps/desktop/electron/employee-workspace-gateway.ts
+@@ -13,7 +13,11 @@
+   private paused?: Promise<void>
+   private release?: () => void
+ 
+-  constructor(private readonly home: string, private readonly run: (args: string[]) => Promise<AttachResult>) {}
++  constructor(
++    private readonly home: string,
++    private readonly run: (args: string[]) => Promise<AttachResult>,
++    private startup?: Promise<void>
++  ) {}
+ 
+   pause() {
+     this.owner = undefined
+@@ -21,6 +25,7 @@
+   }
+ 
+   restore() {
++    this.startup = undefined
+     this.paused = undefined
+     this.release?.()
+     this.release = undefined
+@@ -39,7 +44,10 @@
+     if (connectionId && connectionId !== 'local') {throw new Error('Only the employee workspace gateway can be connected.')}
+     if (!PROFILE_ID_ARG_RE.test(profile) || profile === 'current') {throw new Error('Invalid employee workspace profile.')}
+     while (this.paused) {await this.paused}
+-    const pending = this.owner ??= this.attach()
++    const pending = this.owner ??= Promise.resolve(this.startup).then(() => {
++      if (this.owner !== pending) {throw new Error('Employee login changed during gateway attachment.')}
++      return this.attach()
++    })
+     let descriptor: Awaited<typeof pending>
+     try {
+       descriptor = await pending
+--- /dev/null
++++ b/apps/desktop/electron/employee-startup.test.ts
+@@ -0,0 +1,33 @@
++import fs from 'node:fs/promises'
++import os from 'node:os'
++import path from 'node:path'
++
++import { expect, it, vi } from 'vitest'
++
++import { EmployeeWorkspaceGateway } from './employee-workspace-gateway'
++
++it('waits for the login supervisor, and dials once when the employee gateway is ready', async () => {
++  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'employee-startup-')))
++  try {
++    await fs.mkdir(path.join(home, 'profiles', 'employee'), { recursive: true })
++    const startup = Promise.withResolvers<void>()
++    const run = vi.fn(async () => ({ code: 0, stdout: JSON.stringify({
++      state: 'ready', ticket: 'unused-cli-ticket', endpoint: {
++        profile_id: home, instance_id: 'employee-gateway', authority_epoch: 1, runtime_protocol: 1,
++        api_origin: 'http://127.0.0.1:6132', capabilities: ['session-authority-v1'], supervisor: 'manual'
++      }
++    }) }))
++    const gateway = new EmployeeWorkspaceGateway(home, run, startup.promise)
++    const chat = gateway.connect('employee')
++    const second = gateway.connect('employee')
++    await Promise.resolve()
++    expect(run).not.toHaveBeenCalled()
++
++    startup.resolve()
++    const descriptors = await Promise.all([chat, second])
++    expect(descriptors.map(result => result.profile)).toEqual(['employee', 'employee'])
++    expect(run).toHaveBeenCalledTimes(1)
++  } finally {
++    await fs.rm(home, { recursive: true, force: true })
++  }
++})
+--- a/apps/desktop/src/app/gateway/hooks/use-gateway-boot.ts
++++ b/apps/desktop/src/app/gateway/hooks/use-gateway-boot.ts
+@@ -25,7 +25,7 @@
+ } from '@/lib/gateway-liveness-policy'
+ import { resolveDesktopGatewayWsUrl } from '@/lib/gateway-ws-url'
+ import { hostHas } from '@/lib/host-capabilities'
+-import { browserLaunchProfile } from '@/lib/platform'
++import { browserLaunchProfile, isEmployeeDesktop } from '@/lib/platform'
+ import { BACKEND_BOOT_WAIT_TIMEOUT_MS, RECONNECT_ATTEMPT_TIMEOUT_MS, withTimeout } from '@/lib/with-timeout'
+ import {
+   $desktopBoot,
+@@ -1673,11 +1673,12 @@
+         // Full peers use the source/profile Electron pinned before loading.
+         // Bounded like the reconnect path (#93454): a wedged main-process
+         // round-trip must not hang "Starting Hermes…" forever. Initial boot
+-        // rides out a full backend cold spawn, so it gets the shared 45s
+-        // backend-boot budget, not the 20s reconnect budget.
++        // rides out a full backend cold spawn. Employee Windows opens the
++        // shell before the launcher's 120s profile check and 330s supervisor
++        // wait, so its first attachment also needs time for both stages.
+         const conn = await withTimeout(
+           getWindowBackend(true),
+-          BACKEND_BOOT_WAIT_TIMEOUT_MS,
++          isEmployeeDesktop() ? 480_000 : BACKEND_BOOT_WAIT_TIMEOUT_MS,
+           'Timed out connecting to Hermes backend'
+         )
+ 
+--- a/apps/desktop/src/components/gateway-connecting-overlay.tsx
++++ b/apps/desktop/src/components/gateway-connecting-overlay.tsx
+@@ -6,6 +6,7 @@
+ import { DecodeText } from '@/components/ui/decode-text'
+ import { prefersReducedMotion } from '@/hooks/use-media-query'
+ import { useI18n } from '@/i18n'
++import { isEmployeeDesktop } from '@/lib/platform'
+ import { cn } from '@/lib/utils'
+ import { $desktopBoot, type DesktopBootState } from '@/store/boot'
+ import { $gatewaySwitching } from '@/store/gateway-switch'
+@@ -141,6 +142,7 @@
+   const gatewayState = useStore($gatewayState)
+   const boot = useStore($desktopBoot)
+   const gatewaySwitching = useStore($gatewaySwitching)
++  const { t } = useI18n()
+   const [previewing] = useState(forcedPreview)
+   const { holds: onboardingHolds, introStarting, onExit } = useOnboardingHold(previewing)
+   const reduce = prefersReducedMotion()
+@@ -223,6 +225,16 @@
+     return null
+   }
+ 
++  if (isEmployeeDesktop() && !previewing && !introStarting && !onExit) {
++    return connecting ? (
++      <div className="pointer-events-none fixed inset-x-0 top-12 z-(--z-connecting) flex justify-center" role="status">
++        <span className="rounded-md border bg-background px-3 py-1 text-xs text-muted-foreground">
++          {t.boot.steps.connectingGateway}
++        </span>
++      </div>
++    ) : null
++  }
++
+   // Real connect: once the fade finishes, get out of the way for good.
+   if (phase === 'gone' && !previewing) {
+     return null
+--- a/apps/desktop/src/components/gateway-connecting-overlay.test.tsx
++++ b/apps/desktop/src/components/gateway-connecting-overlay.test.tsx
+@@ -64,6 +64,22 @@
+   Boolean(screen.queryByText(/use local gateway/i) || screen.queryByText(/retry/i) || screen.queryByText(/sign in/i))
+ 
+ describe('connecting overlay vs recovery surface', () => {
++  it('shows connection status without masking the employee workbench on cold startup', () => {
++    vi.stubEnv('VITE_WORKBENCH_EDITION', 'employee')
++    try {
++      markOnboardingDecided()
++      $desktopBoot.set({ ...$desktopBoot.get(), progress: 0, running: true, visible: true })
++      setGatewayState('connecting')
++      const { container } = render(<GatewayConnectingOverlay />)
++      expect(screen.getByRole('status').textContent?.trim()).toBeTruthy()
++      expect(container.querySelector('[data-glass-opaque]')).toBeNull()
++      act(() => setGatewayState('open'))
++      expect(screen.queryByRole('status')).toBeNull()
++    } finally {
++      vi.unstubAllEnvs()
++    }
++  })
++
+   it('post-boot socket drops do not re-cover the app with the initial CONNECTING overlay', async () => {
+     // 1. Initial boot succeeded: gateway opened, boot completed (no error).
+     setGatewayState('open')

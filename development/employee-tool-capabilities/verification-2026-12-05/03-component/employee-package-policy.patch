@@ -1,0 +1,773 @@
+diff --git a/enterprise-workbench/portable-components/build.py b/enterprise-workbench/portable-components/build.py
+--- a/enterprise-workbench/portable-components/build.py
++++ b/enterprise-workbench/portable-components/build.py
+@@ -8,12 +8,13 @@
+ 
+ import hashlib
+ import json
++import os
+ import re
+ import runpy
+ import stat
++import sys
+ import tempfile
+ from collections import defaultdict
+-from contextlib import ExitStack
+ from pathlib import Path
+ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+ 
+@@ -21,6 +22,8 @@
+ ARCHIVE_NAME = 'AJAZZ-Workbench-x64-WebSlim-RC1.zip'
+ RELEASE = 'WebSlim-RC1'
+ AREA = Path(__file__).resolve().parent
++sys.path.insert(0, str(AREA.parents[1]))
++from scripts.workbench.component_policy import check_zip
+ 
+ 
+ def _pack(source, names, destination):
+@@ -76,10 +79,18 @@
+         with ZipFile(stream) as source:
+             if pack_root:
+                 pack_root.mkdir(parents=True, exist_ok=True)
+-            for component, names in sorted(groups.items()):
+-                with ExitStack() as stack:
+-                    out = stack.enter_context((pack_root / (component + '.zip')).open('x+b') if pack_root else tempfile.TemporaryFile())
+-                    catalog['components'][component] = _pack(source, names, out)
++            scratch_parent = pack_root.parent if pack_root else None
++            with tempfile.TemporaryDirectory(dir=scratch_parent) as scratch:
++                for component, names in sorted(groups.items()):
++                    pending = Path(scratch) / (component + '.pending')
++                    with pending.open('x+b') as out:
++                        catalog['components'][component] = _pack(source, names, out)
++                    check_zip(pending)
++                    if pack_root is None:
++                        pending.unlink()
++                if pack_root is not None:
++                    for component in sorted(groups):
++                        os.link(Path(scratch) / (component + '.pending'), pack_root / (component + '.zip'))
+     raw = json.dumps(catalog, sort_keys=True, separators=(',', ':')).encode('ascii')
+     program = (AREA / 'restore.py').read_bytes().replace(b'@CATALOG_SHA256@', hashlib.sha256(raw).hexdigest().encode())
+     launcher = (AREA / 'Restore-Components.cmd').read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+diff --git a/enterprise-workbench/portable-components/mcp_pack.py b/enterprise-workbench/portable-components/mcp_pack.py
+new file mode 100644
+--- /dev/null
++++ b/enterprise-workbench/portable-components/mcp_pack.py
+@@ -0,0 +1,152 @@
++"""Build the Windows employee MCP SDK component from two digest-pinned portable releases."""
++import argparse
++import csv
++import hashlib
++import io
++import json
++import os
++import stat
++from collections import deque
++from email.parser import BytesHeaderParser
++from pathlib import Path, PurePosixPath
++from tempfile import TemporaryDirectory
++from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
++
++from packaging.requirements import Requirement
++from packaging.utils import canonicalize_name
++
++import sys
++sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
++from scripts.workbench.component_policy import ENGINES, WINDOWS, check_archive
++
++SITE = 'resources/agent-payload/venv/Lib/site-packages/'
++
++
++def digest(stream):
++    stream.seek(0)
++    value = hashlib.file_digest(stream, 'sha256').hexdigest()
++    stream.seek(0)
++    return value
++
++
++def indexed(archive):
++    names = archive.namelist()
++    if len(names) != len(set(names)):
++        raise ValueError('Duplicate input ZIP member')
++    result = {}
++    for name in names:
++        if name.startswith(SITE) and name.endswith('.dist-info/METADATA') and '/' not in name[len(SITE):].split('.dist-info/')[0]:
++            meta = BytesHeaderParser().parsebytes(archive.read(name))
++            key = canonicalize_name(meta['Name'])
++            if key in result:
++                raise ValueError(f'Duplicate installed distribution: {key}')
++            result[key] = (meta, name.removesuffix('METADATA')+'RECORD')
++    return result
++
++
++def runtime_closure(distributions):
++    pending = deque([('mcp', '')])
++    visited = set()
++    while pending:
++        name, extra = pending.popleft()
++        if (name, extra) in visited:
++            continue
++        visited.add((name, extra))
++        meta, _ = distributions[name]
++        for text in meta.get_all('Requires-Dist', []):
++            req = Requirement(text)
++            key = canonicalize_name(req.name)
++            if req.marker and not req.marker.evaluate({**WINDOWS, 'extra':extra}):
++                continue
++            if key in ENGINES:
++                raise ValueError(f'excluded engine dependency: {key}')
++            if req.url or key not in distributions or distributions[key][0]['Version'] not in req.specifier:
++                raise ValueError(f'Unsatisfied pinned dependency: {name} -> {key}')
++            pending.extend((key, flag) for flag in ['', *sorted(req.extras)])
++    return sorted({name for name, _ in visited})
++
++
++def wheel_members(archive, record):
++    rows = csv.reader(io.StringIO(archive.read(record).decode('utf8')))
++    for rel, _hash, _size in rows:
++        # Console launchers embed build-host paths. MCP is loaded by Python import.
++        if rel.startswith('../../Scripts/') and len(rel.split('/')) == 4 and rel.endswith('.exe'):
++            continue
++        path = PurePosixPath(rel)
++        if path.is_absolute() or '..' in path.parts or str(path) != rel or '\\' in rel or ':' in rel:
++            raise ValueError(f'Unexpected wheel path: {rel}')
++        if '__pycache__' in path.parts or rel.endswith(('.pyc', '.pdb')):
++            continue
++        info = archive.getinfo(SITE+rel)
++        if info.is_dir() or info.external_attr & 0x400 or stat.S_IFMT(info.external_attr >> 16) not in (0,stat.S_IFREG):
++            raise ValueError(f'Unexpected wheel member type: {rel}')
++        yield info.filename
++
++
++def build(full_zip, full_digest, base_zip, base_digest, output):
++    if output.exists():
++        raise FileExistsError(output)
++    with full_zip.open('rb') as f, base_zip.open('rb') as b:
++        if digest(f) != full_digest or digest(b) != base_digest:
++            raise ValueError('Portable release digest mismatch')
++        with ZipFile(f) as full, ZipFile(b) as base:
++            available, installed = indexed(full), indexed(base)
++            dependencies = runtime_closure(available)
++            members, versions = set(), {}
++            for name in dependencies:
++                meta, record = available[name]
++                version = versions[name] = meta['Version']
++                if name in installed:
++                    if installed[name][0]['Version'] != version:
++                        raise ValueError(f'Conflicting base version for {name}')
++                    continue
++                for member in wheel_members(full, record):
++                    if member in base.NameToInfo:
++                        if base.read(member) != full.read(member):
++                            raise ValueError(f'Conflicting base file: {member}')
++                    else:
++                        members.add(member)
++            if not members:
++                raise ValueError('No missing MCP runtime files')
++            with TemporaryDirectory(dir=output.parent) as temp:
++                candidate = Path(temp)/'mcp-base.zip'
++                rows = []
++                with ZipFile(candidate, 'x') as pack:
++                    for member in sorted(members):
++                        content = full.read(member)
++                        info = ZipInfo(member)
++                        info.create_system = 3
++                        info.external_attr = 0o100644 << 16
++                        pack.writestr(info, content, compress_type=ZIP_DEFLATED, compresslevel=9)
++                        rows.append([member,len(content),hashlib.sha256(content).hexdigest()])
++                with ZipFile(candidate) as check:
++                    check_archive(check)
++                    if check.namelist() != [row[0] for row in rows]:
++                        raise ValueError('Incomplete component ZIP')
++                    for member, size, sha in rows:
++                        with check.open(member) as entry:
++                            if check.getinfo(member).file_size != size or hashlib.file_digest(entry, 'sha256').hexdigest() != sha:
++                                raise ValueError(f'Component readback failed: {member}')
++                with candidate.open('rb') as stream:
++                    report = dict(pack_size=candidate.stat().st_size, pack_sha256=digest(stream), files=rows,
++                                  full_sha256=full_digest, base_sha256=base_digest, distributions=versions,
++                                  bundled_distributions=sorted(set(dependencies)-installed.keys()))
++                os.link(candidate, output)
++                return report
++
++
++if __name__ == '__main__':
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('full_zip', type=Path)
++    parser.add_argument('base_zip', type=Path)
++    parser.add_argument('output', type=Path)
++    args = parser.parse_args()
++    receipt = args.output.with_suffix('.receipt.json')
++    if receipt.exists():
++        parser.error('Choose an unused receipt filename')
++    result = build(args.full_zip, '4b3132241db5e20bca431232bf7bb4fb7394aa6889b1046dce2adaf9b0a20e69',
++                   args.base_zip, 'b500838814a4d7fa5cf1d0aa591b8f0d5fd235fbc4766cfe6b8a3f1b3642fd6c', args.output)
++    with receipt.open('x', encoding='utf8') as out:
++        json.dump(result, out, indent=2)
++        out.write('\n')
++    print(f"{len(result['files'])} files, {result['pack_size']} bytes, sha256={result['pack_sha256']}")
+diff --git a/enterprise-workbench/portable-components/test_mcp_pack.py b/enterprise-workbench/portable-components/test_mcp_pack.py
+new file mode 100644
+--- /dev/null
++++ b/enterprise-workbench/portable-components/test_mcp_pack.py
+@@ -0,0 +1,90 @@
++import csv
++import hashlib
++import io
++import tempfile
++import unittest
++from pathlib import Path
++from zipfile import ZipFile
++
++from mcp_pack import build
++
++SITE = 'resources/agent-payload/venv/Lib/site-packages/'
++
++
++def distribution(archive, name, version, dependencies=(), files=None):
++    info = f'{name}-{version}.dist-info/'
++    content = {f'{name}/__init__.py': b'', **(files or {}), info+'METADATA': (
++        f'Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n' + ''.join(f'Requires-Dist: {d}\n' for d in dependencies) + '\n').encode()}
++    record = io.StringIO()
++    writer = csv.writer(record)
++    for path in [*content, info+'RECORD']:
++        writer.writerow([path, '', ''])
++    content[info+'RECORD'] = record.getvalue().encode()
++    for path, data in content.items():
++        archive.writestr(SITE+path, data)
++
++
++class McpPackTests(unittest.TestCase):
++    def setUp(self):
++        directory = tempfile.TemporaryDirectory()
++        self.addCleanup(directory.cleanup)
++        self.dir = Path(directory.name)
++        self.full = self.dir/'full.zip'
++        self.base = self.dir/'base.zip'
++        self.out = self.dir/'mcp-base.zip'
++
++    def assemble(self, *, extra_files=None, extra_deps=(), common_version='1'):
++        with ZipFile(self.full,'w') as archive:
++            distribution(archive, 'mcp', '2', ('common[crypto]>=1', 'win; sys_platform == "win32"', 'other; sys_platform == "darwin"', *extra_deps), extra_files)
++            distribution(archive, 'common', '1', ('cryptolib; extra == "crypto"',))
++            distribution(archive, 'cryptolib', '1')
++            distribution(archive, 'win', '1')
++            distribution(archive, 'other', '1')
++            distribution(archive, 'local_inference', '1')
++        with ZipFile(self.base,'w') as archive:
++            distribution(archive, 'common', common_version, ('cryptolib; extra == "crypto"',))
++
++    def invoke(self):
++        return build(self.full, hashlib.sha256(self.full.read_bytes()).hexdigest(), self.base, hashlib.sha256(self.base.read_bytes()).hexdigest(), self.out)
++
++    def test_runtime_dependencies_for_windows_extras_and_preinstalled_files(self):
++        self.assemble()
++        report = self.invoke()
++        with ZipFile(self.out) as archive:
++            names = archive.namelist()
++            self.assertEqual(set(names), {row[0] for row in report['files']})
++            self.assertEqual(sorted(names), names)
++            self.assertIn(SITE+'mcp/__init__.py', names)
++            self.assertIn(SITE+'win/__init__.py', names)
++            self.assertIn(SITE+'cryptolib/__init__.py', names)
++            self.assertFalse(any('/common' in n or '/other' in n or 'local_inference' in n for n in names))
++        self.assertEqual(report['pack_sha256'], hashlib.sha256(self.out.read_bytes()).hexdigest())
++
++    def test_incompatible_installed_version_fails_before_output(self):
++        self.assemble(common_version='9')
++        with self.assertRaises(ValueError): self.invoke()
++        self.assertFalse(self.out.exists())
++
++    def test_skips_inactive_engine_requirement(self):
++        self.assemble(extra_deps=('faster-whisper; sys_platform == "darwin"',))
++        self.assertNotIn('faster-whisper', self.invoke()['distributions'])
++
++    def test_rejects_active_engine_requirement(self):
++        self.assemble(extra_deps=('faster-whisper; sys_platform == "win32"',))
++        with self.assertRaisesRegex(ValueError,'excluded'): self.invoke()
++        self.assertFalse(self.out.exists())
++
++    def test_rejects_weight_file_even_in_allowed_distribution(self):
++        self.assemble(extra_files={'mcp/data/model.safetensors': b'weight'})
++        with self.assertRaisesRegex(ValueError,'excluded'): self.invoke()
++        self.assertFalse(self.out.exists())
++
++    def test_bad_input_digest_never_creates_pack(self):
++        self.assemble()
++        with self.assertRaisesRegex(ValueError,'digest'):
++            build(self.full, '0'*64, self.base, '1'*64, self.out)
++        self.assertFalse(self.out.exists())
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/scripts/workbench/component_policy.py b/scripts/workbench/component_policy.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/workbench/component_policy.py
+@@ -0,0 +1,266 @@
++"""Check the contents and enabled dependencies of a Windows employee release ZIP."""
++from __future__ import annotations
++
++import argparse
++from collections import defaultdict, deque
++from email.parser import BytesHeaderParser
++import json
++from pathlib import Path
++import posixpath
++import re
++import sys
++import tomllib
++from zipfile import ZipFile
++
++from packaging.markers import Marker
++from packaging.requirements import Requirement
++from packaging.utils import canonicalize_name
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
++from scripts.bundles.payload import EMPLOYEE_WINDOWS_ENGINE_PACKAGES
++
++WINDOWS = dict(os_name='nt', sys_platform='win32', platform_machine='AMD64', platform_release='10',
++               platform_system='Windows', platform_version='10.0.19045', python_version='3.14',
++               python_full_version='3.14.9', implementation_name='cpython', implementation_version='3.14.9',
++               platform_python_implementation='CPython')
++ENGINES = EMPLOYEE_WINDOWS_ENGINE_PACKAGES | {
++    'faster-whisper', 'openai-whisper', 'whispercpp', 'whisper-cpp', 'whisper-cpp-python', 'vosk',
++    'ctranslate2', 'llama-cpp-python', 'llama-cpp', 'node-llama-cpp', 'torch', 'onnxruntime',
++    'onnxruntime-gpu', 'onnxruntime-directml', 'onnxruntime-node', 'onnxruntime-web', 'tensorflow',
++    'tensorflow-cpu', 'tflite-runtime', 'vllm', 'transformers', 'mlx', 'mlx-lm', 'sherpa-onnx',
++    'openwakeword', 'pyopen-wakeword', 'piper-tts', 'pocketsphinx', 'deepspeech', 'openvino',
++    '@huggingface/transformers', '@xenova/transformers', '@tensorflow/tfjs-node',
++}
++NATIVE = re.compile(r'(?:lib)?(?:llama|ggml(?:-[\w-]+)?|ctranslate2|onnxruntime(?:_providers_\w+)?|'
++                    r'whisper(?:-cli|-server)?|llama-(?:cli|server|runner)|ollama|vosk|sherpa-onnx)'
++                    r'\.(?:dll|exe|dylib|so(?:\.\d+)*)\Z')
++WEIGHTS = ('.gguf', '.ggml', '.safetensors', '.onnx', '.tflite', '.pt', '.pth.tar', '.ckpt')
++MODEL_BIN = re.compile(r'(?:pytorch_model|model|adapter_model|tf_model)(?:-\d+-of-\d+)?\.bin|ggml[-_].+\.bin')
++PAYLOAD = 'resources/agent-payload/'
++PROJECTS = ('', PAYLOAD + 'hermes-agent/')
++
++
++def runtime_member(path, archive, info):
++    parts = path.casefold().split('/')
++    filename = parts[-1]
++    if filename.endswith(WEIGHTS):
++        if not (filename.endswith('.pt') and '@' in filename and parts[-3:-1] == ['contributors', 'emails']):
++            return 'model weights', filename
++    if filename.endswith('.pth'):
++        # Python .pth files immediately under site-packages are executable path configuration.
++        if parts[-2:-1] != ['site-packages'] or info.file_size > 1024 * 1024:
++            return 'model weights', filename
++        try:
++            if '\x00' in archive.read(info).decode('utf-8-sig'):
++                return 'model weights', filename
++        except UnicodeDecodeError:
++            return 'model weights', filename
++    if 'tools' in parts[:-1] and filename.endswith(('.exe', '.dll', '.pyd')):
++        directory = parts[parts.index('tools') + 1]
++        for engine in EMPLOYEE_WINDOWS_ENGINE_PACKAGES:
++            if directory == engine or directory.startswith(engine + '-'):
++                return 'installed engine', engine
++    if MODEL_BIN.fullmatch(filename) or NATIVE.fullmatch(filename):
++        return 'model or native engine', filename
++    if filename.endswith('.bin'):
++        with archive.open(info) as source:
++            if source.read(4) in (b'GGUF', b'ggml', b'lmgg', b'ggjt', b'tjgg'):
++                return 'model weights', filename
++    if 'site-packages' in parts and filename.endswith(('.py', '.pyc', '.dll', '.pyd', '.so')):
++        package = parts[parts.index('site-packages')+1].removesuffix('.py')
++        key = canonicalize_name(package)
++        if key in ENGINES:
++            return 'installed engine', key
++    if 'node_modules' in parts[:-1] and not filename.startswith(('license', 'notice', 'readme')):
++        i = len(parts) - parts[::-1].index('node_modules')
++        key = '/'.join(parts[i:i+2]) if parts[i].startswith('@') else parts[i]
++        if key in ENGINES:
++            return 'installed engine', key
++    return None
++
++
++def runtime_requirements(read, path, visited):
++    if path in visited:
++        return
++    visited.add(path)
++    text = read(path).decode('utf-8-sig').replace('\\\r\n', '').replace('\\\n', '')
++    for line in text.splitlines():
++        line = re.split(r'\s+#', line, 1)[0].strip()
++        if not line or line.startswith('#'):
++            continue
++        if line.startswith(('-r ', '--requirement ', '--requirement=')):
++            target = re.split(r'[ =]+', line, 1)[1]
++            nested = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
++            yield from runtime_requirements(read, nested, visited)
++        elif not line.startswith(('-c ', '--constraint ', '--constraint=', '--index-url ', '--extra-index-url ', '--require-hashes')):
++            yield path, Requirement(re.split(r'\s+--hash=', line, 1)[0])
++
++
++def python_dependencies(read, members, wheel, report, target):
++    metadata = defaultdict(list)
++    pending = deque()
++    visited = set()
++    enabled = set()
++    lock_edges = defaultdict(list)
++
++    def select(name, extra, source):
++        key = canonicalize_name(name)
++        if key in ENGINES:
++            report('engine dependency', key, source)
++        if (key, extra) not in visited:
++            visited.add((key, extra))
++            pending.append((key, extra))
++
++    def require(req, active_extra, source):
++        if req.marker and not req.marker.evaluate({**target, 'extra': active_extra}):
++            return
++        for flag in ('', *req.extras):
++            select(req.name, flag, source)
++
++    for path in members:
++        lower = path.casefold()
++        if lower.endswith('.dist-info/metadata') and ('/site-packages/' in '/'+lower or wheel and lower.count('/') == 1):
++            meta = BytesHeaderParser().parsebytes(read(path))
++            name = canonicalize_name(meta['Name'])
++            metadata[name].extend((path, Requirement(r)) for r in meta.get_all('Requires-Dist', ()))
++            select(name, '', path)
++    for base in ('', PAYLOAD):
++        facts = base+'tools/facts.json'
++        if facts in members:
++            packages = json.loads(read(facts))['packages']
++            for name in packages:
++                if canonicalize_name(name) in ENGINES:
++                    report('selected tool', name, facts)
++            enabled.update(packages.get('venv', {}).get('extras', ()))
++        features = base+'enabled-features.json'
++        if features in members:
++            enabled.update(json.loads(read(features))['extras'])
++        reqs = base+'requirements.txt'
++        if reqs in members:
++            for source, req in runtime_requirements(read, reqs, set()):
++                require(req, '', source)
++    for base in PROJECTS:
++        path = base+'pyproject.toml'
++        if path not in members:
++            continue
++        project = tomllib.loads(read(path).decode('utf-8')).get('project', {})
++        if project.get('name'):
++            for flag in ('', *enabled):
++                select(project['name'], flag, path)
++        for req in project.get('dependencies', ()):
++            require(Requirement(req), '', path)
++        for flag in enabled:
++            for req in project.get('optional-dependencies', {}).get(flag, ()):
++                require(Requirement(req), flag, path)
++        lock = base+'uv.lock'
++        if lock in members:
++            for row in tomllib.loads(read(lock).decode('utf-8')).get('package', ()):
++                markers = row.get('resolution-markers', ())
++                if not markers or any(Marker(m).evaluate(target) for m in markers):
++                    lock_edges[canonicalize_name(row['name'])].append((lock, row))
++    while pending:
++        key, extra = pending.popleft()
++        for source, req in metadata[key]:
++            require(req, extra, source)
++        for source, row in lock_edges[key]:
++            edges = row.get('optional-dependencies', {}).get(extra, ()) if extra else row.get('dependencies', ())
++            for edge in edges:
++                if edge.get('marker') and not Marker(edge['marker']).evaluate({**target, 'extra': extra}):
++                    continue
++                for flag in ('', *edge.get('extra', ())):
++                    select(edge['name'], flag, source)
++
++
++def npm_location(packages, parent, name):
++    while True:
++        candidate = posixpath.join(parent, 'node_modules', name)
++        if candidate in packages:
++            return candidate
++        if not parent:
++            return None
++        parent = parent.rpartition('/node_modules/')[0]
++
++
++def npm_dependencies(read, members, report):
++    for path in sorted(members):
++        if path != 'package.json' and not (path.endswith('/package.json') and (
++                '/node_modules/' in '/'+path or path == PROJECTS[1]+'package.json')):
++            continue
++        lock = posixpath.join(posixpath.dirname(path), 'package-lock.json')
++        manifest = json.loads(read(path))
++        packages = json.loads(read(lock))['packages'] if lock in members else {}
++        pending = [('', manifest)]
++        visited = set()
++        while pending:
++            parent, data = pending.pop()
++            if parent in visited:
++                continue
++            visited.add(parent)
++            required = data.get('dependencies', {})
++            optional = data.get('optionalDependencies', {})
++            for name, spec in (required | optional).items():
++                location = npm_location(packages, parent, name)
++                row = packages.get(location, {})
++                if name in optional:
++                    if not location or any(not npm_target(row.get(k, ()), v) for k,v in [('os', 'win32'), ('cpu', 'x64')]):
++                        continue
++                alias = re.match(r'npm:((?:@[^/]+/)?[^@]+)', spec)
++                key = row.get('name', alias[1] if alias else name)
++                if key in ENGINES:
++                    report('engine dependency', key, lock if parent else path)
++                if location is not None:
++                    pending.append((location, row))
++
++
++def npm_target(constraint, value):
++    allowed = {s for s in constraint if not s.startswith('!')}
++    return ('!' + value) not in constraint and (not allowed or value in allowed or 'any' in allowed)
++
++
++def check_archive(archive, *, wheel=False, prefix='', depth=0):
++    findings = {}
++    members = {}
++
++    def report(kind, name, path):
++        findings.setdefault((kind, name), prefix + members[path.casefold()])
++
++    def read(path):
++        return archive.read(members[path.casefold()])
++
++    for info in archive.infolist():
++        if info.is_dir():
++            continue
++        path = info.filename
++        if path.casefold() in members:
++            raise ValueError(f'Duplicate Windows ZIP path: {prefix}{path}')
++        members[path.casefold()] = path
++        reason = runtime_member(path, archive, info)
++        if reason:
++            report(*reason, path)
++        if path.lower().endswith(('.whl', '.zip')):
++            if depth >= 4:
++                raise ValueError(f'Nested archive depth exceeded: {prefix}{path}')
++            with archive.open(info) as stream, ZipFile(stream) as child:
++                check_archive(child, wheel=path.lower().endswith('.whl'), prefix=prefix+path+'!', depth=depth+1)
++    for target in (WINDOWS, {**WINDOWS, 'platform_release': '11', 'platform_version': '10.0.22631'}):
++        python_dependencies(read, members, wheel, report, target)
++    npm_dependencies(read, members, report)
++    if findings:
++        lines = [f'{kind} {name}: {path}' for (kind, name), path in sorted(findings.items())]
++        raise ValueError('excluded from employee release:\n' + '\n'.join(lines))
++
++
++def check_zip(path):
++    with ZipFile(path) as archive:
++        check_archive(archive)
++
++
++if __name__ == '__main__':
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('archive', type=Path)
++    args = parser.parse_args()
++    try:
++        check_zip(args.archive)
++    except ValueError as exc:
++        sys.exit(str(exc))
++    print(f'Accepted {args.archive.name}')
+diff --git a/scripts/workbench/lite_release.py b/scripts/workbench/lite_release.py
+--- a/scripts/workbench/lite_release.py
++++ b/scripts/workbench/lite_release.py
+@@ -13,6 +13,9 @@
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[2]
++sys.path.insert(0, str(ROOT))
++from scripts.workbench.component_policy import check_archive
++
+ BASE_SHA = '4b3132241db5e20bca431232bf7bb4fb7394aa6889b1046dce2adaf9b0a20e69'
+ PAYLOAD = 'resources/agent-payload/'
+ FACTS = PAYLOAD + 'tools/facts.json'
+@@ -92,6 +95,7 @@
+         if pending.stat().st_size >= MAX_BYTES:
+             raise ValueError(f'Candidate exceeds budget: {pending.stat().st_size}')
+         with zipfile.ZipFile(pending) as check:
++            check_archive(check)
+             for member in check.infolist():
+                 if member.is_dir():
+                     continue
+diff --git a/scripts/workbench/windows_portable.py b/scripts/workbench/windows_portable.py
+--- a/scripts/workbench/windows_portable.py
++++ b/scripts/workbench/windows_portable.py
+@@ -18,6 +18,7 @@
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+ from scripts.bundles.payload import EMPLOYEE_WINDOWS_ENGINE_PACKAGES, employee_windows_facts
++from scripts.workbench.component_policy import check_zip
+ 
+ PREFIX = 'resources/agent-payload/'
+ MAX_BYTES = 500_000_000
+@@ -150,6 +151,7 @@
+         if expected:
+             raise ValueError(f'Missing inventory file: {next(iter(expected))}')
+         check_size_budget(pending)
++        check_zip(pending)
+         os.link(pending, output)
+ 
+ 
+@@ -275,6 +277,7 @@
+                         checked_digest(hashlib.file_digest(src, 'sha256').hexdigest(), expected.pop(member.filename), member.filename)
+         if expected:
+             raise ValueError(f'Missing output member: {next(iter(expected))}')
++        check_zip(pending)
+         os.link(pending, output)
+ 
+ 
+diff --git a/tests/test_component_policy.py b/tests/test_component_policy.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_component_policy.py
+@@ -0,0 +1,147 @@
++"""Release paths publish only Windows employee ZIPs that pass the runtime policy."""
++import hashlib
++import io
++import json
++from pathlib import Path
++import runpy
++import subprocess
++import sys
++import tempfile
++import unittest
++from zipfile import ZipFile
++
++ROOT = Path(__file__).resolve().parents[1]
++AREA = ROOT / 'enterprise-workbench/portable-components'
++SITE = 'resources/agent-payload/venv/Lib/site-packages/'
++PROJECT = 'resources/agent-payload/hermes-agent/'
++
++
++class ReleaseGateTests(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self.tmp.cleanup)
++        self.work = Path(self.tmp.name)
++        self.source = self.work / 'source.zip'
++        self.out = self.work / 'release.zip'
++
++    def fixture(self, members):
++        with ZipFile(self.source, 'w') as z:
++            for name, contents in members.items():
++                z.writestr(name, contents)
++        return hashlib.sha256(self.source.read_bytes()).hexdigest()
++
++    def repack(self, members, *, rejected=None):
++        digest = self.fixture(members)
++        overlay = self.work / 'delta.json'
++        overlay.write_text(json.dumps({'baseSha256': digest, 'members': {}}))
++        cmd = [sys.executable, '-I', '-B', str(ROOT/'scripts/workbench/windows_portable.py'),
++               '--base-zip', str(self.source), '--overlay', str(overlay), '--out', str(self.out)]
++        result = subprocess.run(cmd, cwd=self.work, capture_output=True, text=True)
++        if rejected:
++            self.assertFalse(self.out.exists(), 'Rejected archive was published')
++            self.assertNotEqual(result.returncode, 0)
++            self.assertIn(rejected, result.stderr)
++        else:
++            self.assertEqual(result.returncode, 0, result.stderr)
++            with ZipFile(self.out) as z:
++                self.assertEqual(set(z.namelist()), set(members))
++
++    def test_base_cli_refuses_weight_before_publication(self):
++        self.repack({PROJECT+'tools/wakewords/hey_hermes.tflite': b'weight'}, rejected='hey_hermes.tflite')
++
++    def test_component_builds_refuse_engine_without_leaving_public_zip(self):
++        prepare = runpy.run_path(str(AREA/'build.py'))['prepare']
++        for group in ('first-run-microphone', 'on-demand-browser'):
++            with self.subTest(group=group):
++                name = SITE+'faster_whisper/__init__.py'
++                valid = SITE+'shared/__init__.py'
++                prepare.__globals__['ARCHIVE_SHA256'] = self.fixture({valid: b'api', name: b'engine'})
++                packs = self.work/group
++                with self.assertRaisesRegex(ValueError, 'faster.whisper'):
++                    prepare(self.source, {valid: 'approved', name: group}, self.work/('overlay-'+group), packs)
++                self.assertFalse(list(packs.rglob('*.zip')))
++                self.assertFalse((self.work/('overlay-'+group)/'portable-components/catalog.json').exists())
++
++    def test_desktop_directory_release_checks_final_payload(self):
++        app = self.work/'app'
++        prefix = 'resources/agent-payload/'
++        runtime = {'storePython':'tools/python/python.exe', 'toolsDir':'tools', 'repoDir':'hermes-agent',
++                   'sitePackages':'venv/Lib/site-packages', 'commands':{}}
++        pe = b'MZ' + bytes(58) + (64).to_bytes(4, 'little') + b'PE\0\0\x64\x86'
++        files = {'AJAZZWorkbench.exe':pe, prefix+runtime['storePython']:pe,
++                 'resources/install-stamp.json':json.dumps({'runtime':runtime, 'payload':'bundled'}),
++                 prefix+'manifest.json':json.dumps({'runtime':runtime, 'target':'win32-x64'}),
++                 prefix+'enabled-features.json':'{"extras":[]}', prefix+'tools/facts.json':'{"packages":{"venv":{"extras":[]}}}',
++                 prefix+'hermes-agent/runtime.py':'', SITE+'allowed.py':'', prefix+'tools/model.gguf':'weight'}
++        for name in ('app.asar', 'enterprise/config.json', 'enterprise/owned_gateway.py', 'enterprise/validation_profile.py'):
++            files['resources/'+name] = b'fixture'
++        for name, data in files.items():
++            path = app/name
++            path.parent.mkdir(parents=True, exist_ok=True)
++            path.write_bytes(data if isinstance(data, bytes) else data.encode())
++        result = subprocess.run([sys.executable, '-I', '-B', str(ROOT/'scripts/workbench/windows_portable.py'),
++                                 '--app', str(app), '--out', str(self.out)], capture_output=True, text=True)
++        self.assertNotEqual(result.returncode, 0)
++        self.assertIn('model.gguf', result.stderr)
++        self.assertFalse(self.out.exists())
++
++    def test_bundled_wheel_runtime_metadata_is_checked(self):
++        payload = io.BytesIO()
++        with ZipFile(payload, 'w') as wheel:
++            wheel.writestr('capture-1.dist-info/METADATA', 'Name: capture\nRequires-Dist: vosk\n')
++        self.repack({'vendor/capture-1-py3-none-any.whl':payload.getvalue()}, rejected='vosk')
++
++    def test_lite_writer_checks_overlay_bytes_before_link(self):
++        write_verified = runpy.run_path(str(ROOT/'scripts/workbench/lite_release.py'))['write_verified']
++        self.fixture({'kept': b'data'})
++        with ZipFile(self.source) as z, self.assertRaisesRegex(ValueError, 'gguf'):
++            write_verified(z, {}, {'tools/model.gguf': b'weight'}, self.out)
++        self.assertFalse(self.out.exists())
++
++    def test_binary_names_and_source_adapters_do_not_block_release(self):
++        self.repack({'resources/v8_context_snapshot.bin': b'V8', 'snapshot_blob.bin': b'V8',
++                     PROJECT+'contributors/emails/user@example.pt': b'', PROJECT+'providers/ollama.py': b'client',
++                     'licenses/llama.cpp/LICENSE': b'terms', SITE+'pywin32.pth': 'import pywin32_bootstrap',
++                     PROJECT+'pyproject.toml': '[project]\nname="app"\ndependencies=[]\n[project.optional-dependencies]\nlocal=["faster-whisper"]',
++                     PROJECT+'uv.lock': '[[package]]\nname="faster-whisper"\nversion="1.0"\n'})
++
++    def test_activated_windows_dependency_and_transitive_extra_block_release(self):
++        self.repack({SITE+'voice-1.dist-info/METADATA': 'Name: voice\nRequires-Dist: media[local]; sys_platform == "win32"\n',
++                     SITE+'media-1.dist-info/METADATA': 'Name: media\nRequires-Dist: ctranslate2; extra == "local"\n'},
++                    rejected='ctranslate2')
++
++    def test_selected_project_extra_traverses_only_reachable_lock_edges(self):
++        self.repack({'resources/agent-payload/enabled-features.json': '{"extras":["voice"]}',
++                     PROJECT+'pyproject.toml': '[project]\nname="app"\ndependencies=[]\n[project.optional-dependencies]\nvoice=["engine-wrapper"]',
++                     PROJECT+'uv.lock': '[[package]]\nname="engine-wrapper"\nversion="1"\ndependencies=[{name="torch"}]'}, rejected='torch')
++
++    def test_npm_lock_checks_selected_transitive_edges(self):
++        manifest = {'dependencies': {'capture': '1'}}
++        lock = {'lockfileVersion': 3, 'packages': {'': manifest, 'node_modules/capture': {
++            'dependencies': {'onnxruntime-node': '1'}}, 'node_modules/onnxruntime-node': {'version': '1'}}}
++        self.repack({'package.json': json.dumps(manifest), 'package-lock.json': json.dumps(lock)}, rejected='onnxruntime-node')
++
++    def test_npm_dev_lock_entry_without_runtime_edge_is_allowed(self):
++        self.repack({'package.json': '{"devDependencies":{"onnxruntime-node":"1"}}',
++                     'package-lock.json': '{"lockfileVersion":3,"packages":{"node_modules/onnxruntime-node":{"dev":true}}}'})
++
++    def test_unregistered_engine_tool_binary_is_rejected(self):
++        self.repack({'resources/agent-payload/tools/llamacpp-cpu-123-win32-x64/bin/runner.exe': b'MZ'}, rejected='llamacpp-cpu')
++
++    def test_windows_manifest_case_does_not_hide_active_requirements(self):
++        self.repack({'Requirements.TXT': '-r common.txt', 'Common.TXT': 'vosk'}, rejected='vosk')
++
++    def test_windows_11_dependency_is_active_on_supported_target(self):
++        self.repack({'requirements.txt': 'torch; platform_release == "11"'}, rejected='torch')
++
++    def test_runtime_requirements_and_tool_facts_block_release(self):
++        for members, reason in [({'requirements.txt': '-r runtime.txt\n', 'runtime.txt': 'onnxruntime>=1\n'}, 'onnxruntime'),
++                                ({'resources/agent-payload/tools/facts.json': '{"packages":{"llamacpp-cpu":{}}}'}, 'llamacpp-cpu'),
++                                ({'package.json': '{"dependencies":{"onnxruntime-node":"1"}}'}, 'onnxruntime-node'),
++                                ({'tools/model/pytorch_model-00001-of-00002.bin': b'weight'}, 'pytorch_model')]:
++            with self.subTest(reason=reason):
++                self.repack(members, rejected=reason)
++
++
++if __name__ == '__main__':
++    unittest.main()

@@ -1,0 +1,178 @@
+# Standalone deployment project. Do not merge with ../docker-compose.yml.
+name: ajazz-shared-server
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    build: &api-build
+      context: ../..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file: &api-env
+      - path: ${API_ENV_FILE:?Set API_ENV_FILE to a private API env file}
+        format: raw
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: INFO
+      GATEWAY_ENABLED: "true"
+      GATEWAY_DEPLOYMENT_FILE: /run/secrets/gateway-deployment.json
+      GATEWAY_CONTRACT_VERSION: gateway.v1
+      PYTHONPATH: /app/app
+    ports:
+      - "127.0.0.1:${API_LOOPBACK_PORT:-8000}:8000"
+    secrets:
+      - source: gateway_deployment
+        target: gateway-deployment.json
+      - source: magpie_gateway_key
+        target: magpie-gateway-key
+    networks: [private, egress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      magpie:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logging
+
+  usage-projection:
+    build: *api-build
+    command: ["python", "-m", "ajazz_workbench.usage_projection"]
+    restart: unless-stopped
+    stop_grace_period: 25s
+    env_file: *api-env
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: INFO
+      PYTHONPATH: /app/app
+    networks: [private]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logging
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ajazz_workbench
+      POSTGRES_USER: ajazz
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-credential
+    secrets:
+      - source: postgres_credential
+        target: postgres-credential
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ajazz", "-d", "ajazz_workbench"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "/run/secrets/redis.conf", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "", "--protected-mode", "yes"]
+    secrets:
+      - source: redis_config
+        target: redis.conf
+    volumes:
+      - redis_data:/data
+    networks: [private]
+    healthcheck:
+      # redis.conf uses one unquoted hex token after requirepass. No key in argv.
+      test:
+        - CMD-SHELL
+        - 'while read -r option value; do if [ "$$option" = requirepass ]; then export REDISCLI_AUTH="$$value"; fi; done < /run/secrets/redis.conf; test "$$(redis-cli --raw ping)" = PONG'
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
+  magpie:
+    # No fallback image. check_config.py additionally rejects any ref without @sha256:.
+    image: ${MAGPIE_IMAGE:?Supply the approved Magpie repository@sha256:digest}
+    restart: unless-stopped
+    entrypoint: ["/magpie"]
+    command: ["serve"]
+    user: "65532:65532"
+    environment:
+      HOME: /config/home
+      XDG_CONFIG_HOME: /config
+      XDG_CACHE_HOME: /config/cache
+      XDG_DATA_HOME: /config/data
+      XDG_STATE_HOME: /config/state
+      MAGPIE_ADDR: 0.0.0.0:41000
+      DO_NOT_TRACK: "1"
+      MAGPIE_NO_STATS: "1"
+      MAGPIE_NO_INSTALL: "1"
+      MAGPIE_NO_SHORTCUT: "1"
+      MAGPIE_NO_HANDOVER: "1"
+      MAGPIE_NO_ACCOUNTS: "1"
+      MAGPIE_OTEL_ENABLED: "false"
+      MAGPIE_OTEL_METRICS: "false"
+      MAGPIE_OTEL_BODIES: "false"
+      MAGPIE_OTEL_BODIES_WHOLE: "false"
+      MAGPIE_OTEL_SESSIONS: "false"
+      MAGPIE_OTEL_ENDPOINT: ""
+      MAGPIE_OTEL_HEADERS: ""
+    volumes:
+      - type: bind
+        source: ${MAGPIE_CONFIG_DIR:?Set MAGPIE_CONFIG_DIR to the private persistent config directory}
+        target: /config
+        bind:
+          create_host_path: false
+    networks: [private, egress]
+    healthcheck:
+      test: ["CMD", "/magpie", "healthcheck", "--addr", "127.0.0.1:41000"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logging
+
+networks:
+  private:
+    internal: true
+  # Outbound access for DingTalk and the approved model endpoint. No host ports here.
+  # Use the server firewall/egress proxy for an operator-approved destination allowlist.
+  egress:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+
+# Local Compose secrets are private bind mounts, not an encrypted secret store.
+secrets:
+  redis_config:
+    file: ${REDIS_CONFIG_FILE:?Set REDIS_CONFIG_FILE to the private authenticated Redis config}
+  postgres_credential:
+    file: ${POSTGRES_PASSWORD_FILE:?Set POSTGRES_PASSWORD_FILE}
+  gateway_deployment:
+    file: ${GATEWAY_DEPLOYMENT_FILE:?Set host GATEWAY_DEPLOYMENT_FILE}
+  magpie_gateway_key:
+    file: ${MAGPIE_GATEWAY_KEY_FILE:?Set MAGPIE_GATEWAY_KEY_FILE}

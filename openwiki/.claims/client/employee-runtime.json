@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:45df7ba2f2e830d8e9bab41d414cb22ef0287601ed7421d298059e37e8baa076",
+  "claims": [
+    {
+      "id": "claim_a63f0c96287640fc945380533c6eb2cd",
+      "statement": "Windows 员工入口等待登录点击，完成工作区准备和受管网关启动后才加载原生桌面主进程。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/windows-entry.mjs#L42-L112",
+          "version": "repo-lines-v1:sha256:84610ac8192f5b042b75e88190d98219b459cdc8709e241d61918a51daf1ed68:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4NzAzODk2N2EwMWRiNGNiNDFhNmJhNzUxNDFkYjE4ODhiYTllMzFhNTMzYWJiZDU5NGJjNTA3MDJiZTY0ZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYjNhNWJlYjdlN2ZlMTQyYzEyZTY4YjI5NWJhMWU4MDgxZmQwOTFlZDA0MzA3ODNlOGJhOWRiOTg3OTE4OTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMDQwZTA5NWE5NGUyYWRhNzRlNDIxZjM3MTg3NTFhOTFhODEwYmZkNjZmNDhmNGU5MzljN2I3NDgwZWI2NzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_db4a57d14dfb42d9a822211cd958f87e",
+      "statement": "浏览器登录使用动态 IPv4 回环端口、PKCE 和 state，严格核对回调并只消费一次，默认等待 120 秒。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/auth.cjs#L54-L96",
+          "version": "repo-lines-v1:sha256:ea69fe6eb5b9826e5a2fe98e38ac1355278971e7286801eabd0cf11885d34203:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxZmI4MWRiNWZkMjhkMDhmMTJkYjUxMmU0ZmZmY2I4ZWI5ODhlYzljMGI1OWZmZDI5MjE4ODUzMTdjZjUyODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFmZjEwN2Q3ODJmYjFjMzZmYjdjMTM4Zjg0YzJmMTBlODBlMWE2MDlhOGI1ODdmYTFmOTgwM2ZhODNiYWJmNTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4NmI2OWVlZGMwOTM4NzZkMTk2YjhkMDExZjA3MTkwZGU4Y2JhZTQyYzMxMTY3MDdlM2I2Y2ZhM2I0NTAzNDMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8f47a57d0a40483f824d9676aee9100d",
+      "statement": "桌面换码后读取员工档案，进入工作台前再次复核工作区，再申请独立模型会话。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/workbench.cjs#L47-L66",
+          "version": "repo-lines-v1:sha256:9b388319b31245897751f5c838a90b14726b121ca2cf3c5c44acba6f98f88a2d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNDVjNWZmODA1MmVhNzZlMjJiOWExMDE5ZWM4YTg4MGVjZWU3NTI2YzI3YmVkZDRjMDEzMjY2Y2FlMmQyOGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyZDExY2FmNDNlOTdlZjM2OWU2YmVlZDFhMjY4YmQwNTgzOGYyOWI5ZGQyNTRiZjY5YmE2NDg4NDE0NzIzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxOWM0YjY4M2E0ZmJlOTAwMjhhNmExNjljMDlmZTg1YTE1NjhjZThjMjQyZTJlNjRjMjdiMGMzZmU4NWQ3YjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1NDVjZDNlNmY5MDFmMjcxNzhiNTIzY2QwMmJmZGNlYTI4ZjQxZTNmN2U5NDk2MWRkZDJhMjdmMDFjYWY0NDkifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/workbench.cjs#L93-L108",
+          "version": "repo-lines-v1:sha256:e34752695adb1887a169ed29a00f962a7a4201f25945d0f4b9aac745e204b9fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlNmY4YWI4MjMzMjRkZWNkN2NhNjM2YTcwNGE3NmVjOWJlMWY2NmUwMjE4N2YzOWYyMTNiYWQ5MzZkNjllMGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkZGRhNTM5YjQ3ZDUzMWQ2NDMwNjUzZWE4YzUxYzIwZTVjNWJlNzVmZDE2Y2M4MTQxZDJkMzliYTNkZGI4ODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUwMGQ2ZGMyZmMyNjMzYWU3OTNiOGExNmMwZTQ2MWQzZmU3YjZkMWVmNWZjYTBjMjdkYmU3YTIwMDJkYTc4MDcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2bf9d9fe6aff4b96b783ea562baea1e3",
+      "statement": "模型授权请求对 401/403 抛错，其他网络失败返回 null；缺少有效授权时工作区使用 enterprise-unavailable 模型限制。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/model-session.cjs#L3-L19",
+          "version": "repo-lines-v1:sha256:8cb1604751436584f91c7c8303f94d5bd7b3f29876c7f75ce42160b372305f2c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjZGM0N2ZhMjQwMmI1YWFjZTg5NTM1MDEwYjg1NjQxNDA3MDlmZjkwOTUwN2FkYWQ0MTc1MmU0NDhkOGVhYTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhZDM3Zjk2MzcyYTAwNGM5Yzk2MzUyN2RmNWU0YjlhY2EzNWQyMGFlNDE3ZjA1ODFkMmQ3NWNjYTM0OTE0YmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiNzA5N2UxZDhiNTkzNDU4MzM1YTAxOTg2YzA3ZmZmYTkxNzQzOTRhMGM4YTE5YmNmM2FiN2QyNWM5YmFkMmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0NzZhYzEyZmU2ZDRjOGFlYWJhZmFjYTE3OWExMWI0MmZkNTlhMmE0YjMzZjMxNTU0MzA1Nzg4YzRmZWVhYTAifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/windows.cjs#L55-L63",
+          "version": "repo-lines-v1:sha256:07cee71a44059775740ed08d583ab90b67b2bee4e079f352a3ee4b61a030166a:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDZiM2FhMjBjMWEzYWQxMTkzNjYyZTkxNmJmNDE2Njg2N2VjOTI4YTAwMzVmYjBhZWI2ZTY1MjE3NTIwYTVjNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTI4ZDk3ZGFhZDU1MWNhMGViMWEzNzVkOWEzNDgxOWUyNjc5M2I4MzRmNzhkNjMzNTdlMzdlMjg3YWMwMDNjNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDMzNDM3MTc0ODRjNzczY2JkYmJmYTcyYWUwYzM0ZDAzODkwODU0NmE4MGQ0OTc1NzA5NGEzZTZkMGM5MTlkYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTVlMDU2OTEwYWZkYTg5NzQzNTNkYzU0NjdjZWRkYzg4YWI5NGY4YWMyNzAyYTUxYmRiYzI5ODM2MWY1NGRiNiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_37b0f920de994289b01549501b10f4a4",
+      "statement": "工作区按服务端 UUID 分离文件、employee profile、桌面状态与技能分代，并核对企业地址、目录和技能内容。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/windows-entry.mjs#L18-L37",
+          "version": "repo-lines-v1:sha256:0d24e0b550e6ef3f5e0bd371eb2275d4cc415b77c418a8862fabad18d1ac0891:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzZWE3MzgwNThjY2QzZWIyNTM3OGFmYzEwMGVlNTgyNmY1ZjlhNTZjNDFmYmI5MWUzZDRkYjZlNzEyOWZjNTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4ODU4YjZkN2JlYmI2N2JkMWRlNjdkZTFjYmFkODQyZjdkNDE5YjdkZjMwOGIyNWZkMzhmYWVjNDgyNjdiNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkMmVjNDM5NTVmMDVhY2Y5MDhiMDJjZmMyM2MxYjQxMzI3OGQ1ZmQ5Y2I0YWY5YzZjMDZmYzIxZDFiNGYwYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFmMDFhMWFlODc1ZjNjM2I5ZjI5ODNlOGYxM2Y0MTBiMjg4MWIzMGEyN2NjNTE4MDUzMjRlMzMzOTZlMmNmN2MifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/windows.cjs#L28-L63",
+          "version": "repo-lines-v1:sha256:0f85b3532c2699b6dceb7ede17d1174a4285a3c4718910c926dafe63fa6b5455:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczZWFmMGExZGU4YjQ3YWE2MWJmMjViMTk3OGMwMjdmNTdiNjZjMTkyZDI1NTExZTA1ODFlZmQwNGM1NmJmZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUyOGQ5N2RhYWQ1NTFjYTBlYjFhMzc1ZDlhMzQ4MTllMjY3OTNiODM0Zjc4ZDYzMzU3ZTM3ZTI4N2FjMDAzYzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2MWFjYTEwNDQ3NmUyODdlMzQ0MDc2ZTMwNjYzYzA4YzNmM2Q5YzM0YjIyNTkzYTc0MzMzZDYwNWY5ZDE1ZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1ZTA1NjkxMGFmZGE4OTc0MzUzZGM1NDY3Y2VkZGM4OGFiOTRmOGFjMjcwMmE1MWJkYmMyOTgzNjFmNTRkYjYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4181e822e3c04d0c906804d2221d2964",
+      "statement": "监督进程凭据通过标准输入传递，启动子进程的环境中不保留推理凭据，桌面关闭通过 EOF 触发监督进程退出。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/owned-gateway.cjs#L8-L25",
+          "version": "repo-lines-v1:sha256:6d888a02e9a706859aed2f00cd63cf2da344277dc761985d928af609e7b9cab7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3MWRlOTA2MTMxYjIxYjhiMDExNDVkZmI0MDAwYjMyYWZhMDc0Nzk3ZjJjMjM4MTllZDVkMzUyYTYzZWY4OTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwZmQ2ZjMzZTVkNmVmYzhmN2Q4NWJiMmM0NjJlMTUzODRkZWVlYjQ3NGRiNDUyNmE3OTIxNmYyMmZiNjkzNjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiNGVlNTczM2ZjY2Q2YTUzZmE3MWUzZmZhZjAyMWE0ZjIxZjg1ODAzOGFjMDQ2YTkxYmM0YzZmODRhOWM4NDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyNTZmNjQ2NWE3ZTUwNWYxNzNkZTAzOWZkMDJhZDExMWI3NzMyY2E3YTAwM2I0MTNmZjhiYjJmMDQ1NTE5MTIifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/runtime/owned_gateway.py#L79-L122",
+          "version": "repo-lines-v1:sha256:42f8d06b9a4bdeb62810b62fd5db153e4230e7d040ea8ae6a1735ec0ced89060:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUzMTg4ZjUxZWNlYmFlZTY5YWRjN2Q4YjY5ODBjODNkZWY2YmFkZWQxMGM5ZTI1M2Q2ZTBiY2VhZDMxODM5ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0NjEwOGEwZmIwMWNlYWY2YTQ2MTQ4MzhhYzE0M2FkYzM0MjFkNmEyYWRmOWUxOWM5MmZhNTJhNTRmN2ZhZjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiMWFhYTA3Nzg0OWQxZTFhMjcwNTViZTk1M2IxNjZjYmFjZDFmZWFiZTU0NDlkM2VmYjI4NTE3MTYzODYwMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1MWIyOTdiN2Y3YWZiMWExMGU2N2E0YWEzNzdjNzU4ZThlZjIyZmVjMDY3MGY4NTljY2NhODIyMzRjODg4M2QifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c9814da638d44d1b8d0a09b23bc6960c",
+      "statement": "企业 Python 模型运行时约束进程与 profile 作用域、模型、URL 和凭据，并逐请求校验聊天端点；HTTPX 禁用环境代理继承及重定向，SDK 自动重试为零。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/hermes_cli/workbench/policy.py#L140-L187",
+          "version": "repo-lines-v1:sha256:236cffee25e1fcd19c0ade37f093e2094ee79782fca5fd32e490910fb02884b8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5YjE3M2NhYjU2MWU3NDE1ODEyNmFjYmZmZWYxODU0NDExYmY5N2I2ZTk4NzJiNTQ5OGFjNTBlNjM1ZTM0NjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU4ZWUxNTkwNTQwZTVkZDFkODJlNzJjNzRkOWRiNTk4YWI3NjA3YWIzNGI2NTUxYTlmMmQ2ZWFiMGU4OTY0NWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU4MDE0NGVkYmVlYmM4Mjk5ZmQxNzQxZjFlMmI5MjVlYjAzZjc2MjE4NjAwMDE0ZTU0NzVjMmI2ZjVlNTQ4NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/hermes_cli/workbench/policy.py#L64-L87",
+          "version": "repo-lines-v1:sha256:2f57d3fa7c431d0ce989ca83bc844333a24d3a53be8f3266601c3fa04c319aa2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2NGUyNWQ2Mzg0NzBhMWRiY2IwZjcwYjIyNDRjNjFjYjBhMjkxOGQ4NTg5YmY0YmU5OTgwZTE2NTY3ZmRjMjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1NTk3M2M5YWJiZmNlYWQwNmUwYmQ0ODZhNDQ2YjE1NWRmNzMxNjQ2NzYxM2E4MmRmYWZiN2IxOThiMTQyMzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcxZTVkNDBjNThjNDFjZTY4YTNhNWNjMjEzYjdhNTA0YTk4MWM3OTRlNWY2OTg4MDA2ODk0YmMyOWJmMDZlMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmMGFmOGVhYjg3OWZlNWNhYTNjNmE1ZTRhNjA4YzJhOTliMzYzYWE0NzU5ZTA0NTMyNWZkMzJlNDI2MGEwNzkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_821b2472ad9f44ea9a46fce3e5a94c6a",
+      "statement": "员工会话心跳默认 600 秒，临时故障有限退避，401/403 或墙钟过期触发释放，释放停止网关并注销，恢复限制原工作区。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/session.cjs#L3-L95",
+          "version": "repo-lines-v1:sha256:f9e6104015ef604a792ecf9891a53182cebbb45294af5c96f7803849f888f462:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhZmVkMGFiNzk0OTc2YThjNTU1MWUwMWM3ZTJlMzg1YjRiZDY4ZThlMmQ1YjcxMTczN2I5NWIwODAyMGY0NTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjZTJhMDg2MzQxNzAyZTNmNDgxM2NkMzhmZDhhNmM4N2I1ODkwMjBmYWM4YzdiOWI3M2E4N2ViZDA3NDU2N2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkNzQyNmY4YjRmNmMwNzI0MjkyODc4NThjY2ViNGI4ZTE1ZDM0ZTgwYmI4ZjQwMWRhZjE0MTc1OGZhNzI0NWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_54dbca30620c43cfbc67116b58e82608",
+      "statement": "Windows 桌面认证和 Python 推理分别解析系统代理，登录接口连通不能证明推理路径连通。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/auth.cjs#L30-L42",
+          "version": "repo-lines-v1:sha256:39f9fb0080898c7c4bfa465ed6e589cd5d596d48c20cc8162f0778a29f33f1fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwYzk4ZGZiOWE1OWRmMGRkZjUwNDYwODkxZDYzMmVhYTYzODI5M2Q5ZjVjMDI4NjhiMDZiZmM2YmEzZTU5MGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5NzQ0MzdjNjZhODZiYmVmMGM1Y2Y3YTkzY2ZmZWVkNDQ0MzU2ZTUwMzQ3N2U0ODM3MjE0NjZhN2QxMTMyMTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxZmZiZWJjMTJlZDNlM2VkMzFmNTZmYTdhNTY4YzBkMmMzYzIxMmY4MjUxY2U5NDVmMDI0MzI1N2RiMzhjOGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUyZDNjOTc2YjIwNWExZjFhMWY5NjI3NDY4NmVkMDAxMjczNWE4NTRjYjJjNzQ2MTUxZjUxMTQxYjAwMGE0OTAifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/windows-request.cjs#L7-L25",
+          "version": "repo-lines-v1:sha256:d73827e26965d65a13d60d775958b43613240d0f585469eda608528efdb3db24:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlYjE2YTMxNDdiM2FlMTE1YzE5MDY1ZTJhNTdhOWUyNjA3ZjA2ZDRhNThlYTEwMzU0YTE4MTAyZDlhMGUyMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkZTY4Yjk0Y2Y0MGM4NzA3MWM3NTQ1MDBlNWQzODc2NzA4Y2VlNjdkNzJkZTlmMTE0ZDRhNTM5ZDczYjlhOGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhMjc0NWRhNmNhMzJiM2NkZTMwMWJiYzBhMGZlZmEwZjlmMDRhZjkyNDFmYzZlNTAxMTU0ODdkOWJhOGJiYzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlNGRiMzY0Y2Y1MDRiMDZkOTZmZmQyY2FiNWNhYjIwMmFhYTZjYmQ2OWI4MTU5ZmE4MWUzZTA1NThiYzQ5NGIifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/hermes_cli/workbench/policy.py#L104-L166",
+          "version": "repo-lines-v1:sha256:754c4a5da79ff1b4fad7b9ffbc42208a283e4cf6a33a2f33ad3426b5bf43d321:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiZDM0ZmU3NzY1NzVlY2Q2MDRhOTIzNzNkMjg3MDM0Y2NiOTg5MTQwZmE2ODYzY2RjODU5MzIyNzJhNTliYjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwZGFmYzY0OWU4YTc0YzkxN2M4NjczYzUwZjYyNzcxNjE0NTk0Mjk1YTRmMjJmN2U5NzhmZDY2YzFlM2MyYzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3MDE0OWUwNjlhZDY3ZWNjZjQ3MzY0NmZmMWM3NTAwNTBkMzI5ZDExMDAxOGRjNTc2Njg3OGVhZmExZDYwN2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhNTU4N2M0YzkyNzczMzk2OWE2NWE4OTQ4ZmVkMWQwYjM0ZGYzM2RlMWMzN2U5OGRmN2Q5NWQyYjI4MGM5YjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5b0e1f9d20ed47f0900a58aa993d6258",
+      "statement": "监督进程就绪协议区分占用、超时、提前退出和错误响应，并核对工作区网关实际归属。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/owned-gateway.cjs#L29-L54",
+          "version": "repo-lines-v1:sha256:299f4ebaf7e5c834059f0d46c42f622519077e0398386562c280d0fda9130112:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZDEwMzZiODFhNDA2ZjEzMjU5YTI5OGU3MzlkZTA1OThmMGI4YmM2NWQxYjg0ZjFhOTY4OWY4MDUzMGUwNTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhM2U0NmY5NDI3NmI2ZjZmNGVkMWYwMmFmNzhiZWY2YTJlZTFjNDM5ZGQ1NTg0Yjk3Mzk0ODMxMzIxNGQyYjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyNTZmNjQ2NWE3ZTUwNWYxNzNkZTAzOWZkMDJhZDExMWI3NzMyY2E3YTAwM2I0MTNmZjhiYjJmMDQ1NTE5MTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyZjk4YTVjYjkwZTdiODM4MjIyYmY5NGVjNTRiMGU5YzgxZDE4ODhlYTVhNDFhNTRlYjVmNzY1ZDBlODkxNGEifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/runtime/owned_gateway.py#L62-L84",
+          "version": "repo-lines-v1:sha256:9a2c1cc3b0d9386ae22c23ac3514ccd3608fea49c458437004f1f6925ee4f614:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkZDYwOWNmZjY2ZjI1OTc2ZWEwN2M0YTc0Y2Y0YzE0ZmFjOTkxYTAwNzg5MzE0ZjBhMzIxOGNjMWNkYzFhMTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1MzBhMWM1MWJmMThjNmI3MDFlNjc1MjQxYjY0MGM2N2Y4ODVkYjkyZTg3ZTkyODA4YWIyM2I3MmIwMmI4NTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzFiNzY4MjFmNGI0NTdjMzYzMTY1ZTM1MTE2ZDY0YWVlM2VlMzdmYjM1Njc1YzI2NzRkYmYxMDczNjE0OWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyMDY3MTQyNzY2NmM2Y2I2NGZhMmE2M2E5MDBlNzFlNjVmNzE2MzgwNjY4Mjc3Y2YzMDMxZmM5ZTg5ZmVhZTQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_388d034e30114d64bb437ab66f8cc35f",
+      "statement": "RC6 交接记录将模拟 Windows 直连与代理流式验收和真实模型、PAC、认证代理待验项分别登记。",
+      "evidence": [
+        {
+          "resource": "repo://AGENT.md#L5-L13",
+          "version": "repo-lines-v1:sha256:bc2c5e0d08669ffff12bc5a752b9d2acdc4df45a2a74d0b61264e91be84dfc2a:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTE5MTkxYzA1ZGY2MzQ0NjdhZDlhYjE0ZjJlYzAwMDM0MTIyMzBiYTExYTc5ZWVlMTgxMTQwYzE0Njk3NjZiYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmE5ZjAzZDRlOGI4MWYxZTVmZDk5MjUzY2I4OGEwODI0ZGNhMjYzYTEzZmYyZTJmOWRhNmNlMzFkOTcxMzFhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWEwMWYwY2EzODA3NzM0MDFkNjZiNDk1MjZiYTdiYmNlM2IyMGRmNmJjN2YxZGIyYmJhNGVkODEwZjhkZGVjZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjNkOTNhYmJhMTg3MTkwMDUzNDdkYjU2NWNjMWE0NmFlY2RkMjMyNzE2NjcwYjZmMmUyMTliOTkxMDczMTc4ZiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-07T06:02:18.387Z"
+  }
+}

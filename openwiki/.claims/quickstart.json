@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:290dc9be20268977ebec09ad5996f038317b6d02451591cc036093301e615d65",
+  "claims": [
+    {
+      "id": "claim_410216002eab4f3cbda9e564aca27b4d",
+      "statement": "组合工程以 Hermes 员工版运行本机工作区和网关，企业 FastAPI 组合身份、模型、管理员及技能路由，服务器 Compose 使用独立 Magpie。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/main.py#L51-L58",
+          "version": "repo-lines-v1:sha256:75cc9f585856400a0bc59265457f8d823137e857bdcb38fa602af86111bb4ebf:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzJhZDkwZDhhODY0NzNiNjFjOTQ3NjUzOWJlMTBjODNkMjg2OThmZDcxNTUzZTNiMDQ5ZTE5YjIzMTJkMTFjZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDE2OGIzOTFjMGE5ZmZiMmFjMmU3MTU2ZWNhYzU0NWIxYmVkNzZlYTI4ZDBlYmI2MDQzOGU3ZDc2ZTI4NGU5NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWQ5OWI3MDBhMjVhZDE5MGZkMmY0NDNjODU4MTg1N2EwMzc2YmI4ZTk5NzU0ZTE4ZWQwNjUyMmM4YzRhYzEwYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGMxODI0NTUzMGE2MTVkZGQ3OWU1NGM3Yjg3M2Q5MWUyNmJiYWMyOWU5MWQ0MTc5NDljN2RhZjc3ZGZkYTUzNSJ9"
+        },
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/deploy/server/compose.yaml#L93-L98",
+          "version": "repo-lines-v1:sha256:e9598aab9d93a1c9992f34b3ee5e5a9a52e58fad5f5467ad728a7e0b8f54a321:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2M1NTJjMjRiYjRkZDNiNjQ3YTZhOTE0MTNjOGM3YzRjMmUxMjhkY2UwOGYwNDczYWMyOTVmNDg1ZjlhODdmMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTEzNzUwMjFiNDE4MGQ2NTVjNzAyNGZkMDVlYTYxNGVmNjJiZjc0MjM2MWY4NDRhY2VmMDA2Mjc0N2NmM2ZjMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTk5MzRiODk4OGRhZjAxN2Q4ODU2MTJlNjU5YzA4MTM0OGFjYjU5NWZiODg2YTE1MWNiMzNiODBlMzc3ZDIzZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2M1OWUwYTllMWNjY2Y1MWU5MDExNmIyZDQ5ZjMzYjg3MTcwYWIwYzc3YTUwNGE3NDBhMDRkN2M2ZWI5YzU1NSJ9"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/windows-entry.mjs#L55-L101",
+          "version": "repo-lines-v1:sha256:76a82711559dbf049099b0b89fdc2169e83fe6365edd8b4700bb79c4646e17de:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiYzkzOTI3M2E1ZTc5MmMzOWIyZDgzYmM4NzA5N2Q1NGM0NWNhYmE0YWRmZmQ3YmRjZWYzMDRjOTU1ZTViMjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyZGJlYzI0MDI1NWU3MWU3MDYxMWYwYzljMTk0YzY4MDVkOWRkYmE2MTkyMzNmNTVlMDhkYWVhMjNjNDJhYmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2MmM0ZmZlZGM1NzYzNTZmYzllZGE5N2E2NTY3MzU1YTFiOTZkNzQ3NTk0MTEyMWM0ZTcxMDY5ODYyZDQ4NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyNTJlYmI4YzRjODNhNGM2YWU4ZDY2MGE4NWEwOTVkOWI0YjVkYTIwMzlhMzkzNzJiNjU2NTU5ZDdmMDdlNzQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cbfdad7f199646589b913ef7b2eeca6d",
+      "statement": "企业 backend 维护说明将本地 backend 定为日常入口，并将 .scratch 兼容候选视为历史冻结版本。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/README.md#L5-L16",
+          "version": "repo-lines-v1:sha256:75a86f9725f9172e8c00c4151b66b7c28745914999b09c5e4ce4ab79746d9461:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmZmIxMDkxZDdmOTA5Nzg5NDBmODRlOTdlNWFkMDhiZGVjZDY0MzFlZjllNTQ4OThmMzRiODAzN2NhYTc4MzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1YjYzMWMyM2I4MjA1NjBjODNkYzgxMmFiN2I4MDVkOWI4Y2FiNWNhZjgxZTIwMWViNDljNGRjYTZmYzY0M2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmMTdlNzIzZGFhYjQzZjc4Yjk1NjhlNDE3OGRiMzJhZjY0MjVlMWFkNTFmMDJkNzM2ZWYwYTM3ZDc0Y2E3NzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA1Y2VmM2Q2ZWE1NzNjODNlNjAxZmIyYzRhNmNhMDlkNTg0MzYwNzUwNWM5ZmY1ZjliMDFmNzFjMWRhYmYwNTQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bc709786ce044d2e9a56b524722dad93",
+      "statement": "员工启动按换码、档案读取、启动前档案复核、模型授权、工作区准备和网关启动后进入原生桌面的顺序执行。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/session.cjs#L53-L77",
+          "version": "repo-lines-v1:sha256:327d63ff811400363ddebc324dddbd4c1d56ed682b27fa0e1876aec69a72ba5f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3MjA1YzFjMmM1MWExNjQ4MjBiZjE1MzY4YjQ3NjQ2ZjFlZjc2NzgyMThkNDBlMGM0NmI5NzM5NGYzZTU4MzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmZWFlMjIyYTI4ZGI2NmM1ZTRkZmNhZTU3MzcwNTdmMGJkY2FjODlkMmU5NjY1ZDAxNDdlYmI1NDlkOTZjM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU4MzcyYzkzYzBjM2U5ODU4YTA4MDk4ZDZhZDk5NTJhYjM2ODRhOTM0ZDU1Y2Q0YmQwZTViNDc3MzdkODZhYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhYzdlOGQ1ZDQyMzM1OTY2MjA4OTZjYWU3ZmM0ZDMxNWRkNDg2MmRmZDQwOTAzNThmY2E5NTE1YzFiNDM5MTMifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/windows-entry.mjs#L70-L101",
+          "version": "repo-lines-v1:sha256:5ae46d9ca86804422f24cfcbbfc39c911169911af3506f7c2d19c4f369a1b593:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkMzM0YTBlNDBhOTMzNDAxZjk0ZTIzZTFhYTI2NTk0ZTA0NDAzZDY3ZTQwMzhjZmE4OTkyOTVhM2RjNTAwMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyZGJlYzI0MDI1NWU3MWU3MDYxMWYwYzljMTk0YzY4MDVkOWRkYmE2MTkyMzNmNTVlMDhkYWVhMjNjNDJhYmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhODI4YjMxZDYzNzhhOTRhMTg4OTAzYzhiY2RlNzY5MzE5NjAxNGE4ZWE2YWIxZTIyNjczNGYzY2Y5YmI1MDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyNTJlYmI4YzRjODNhNGM2YWU4ZDY2MGE4NWEwOTVkOWI0YjVkYTIwMzlhMzkzNzJiNjU2NTU5ZDdmMDdlNzQifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/workbench.cjs#L51-L66",
+          "version": "repo-lines-v1:sha256:fc03694c9396ecd9dd50d3da186ecf245ce359fa150b2fe40a0e2f929900197b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5Y2M5NzBkZjY0ZWE0ZmYwYjg3MjMyMjQ1NzMzZjEwMjFkZmRkNjBjMzg4Y2ViOWM1YTg3ZTBhMjc0MWUxMzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyZDExY2FmNDNlOTdlZjM2OWU2YmVlZDFhMjY4YmQwNTgzOGYyOWI5ZGQyNTRiZjY5YmE2NDg4NDE0NzIzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyMTAyMWQ5MTZiMWNiY2RiMjMwNDVmYjc0NTVhZDcwYzEyNWMyYzgxMDE5ZjE3NzM4NGFjNWZmMDQ3ZGM0MWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1NDVjZDNlNmY5MDFmMjcxNzhiNTIzY2QwMmJmZGNlYTI4ZjQxZTNmN2U5NDk2MWRkZDJhMjdmMDFjYWY0NDkifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/workbench.cjs#L93-L108",
+          "version": "repo-lines-v1:sha256:e34752695adb1887a169ed29a00f962a7a4201f25945d0f4b9aac745e204b9fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlNmY4YWI4MjMzMjRkZWNkN2NhNjM2YTcwNGE3NmVjOWJlMWY2NmUwMjE4N2YzOWYyMTNiYWQ5MzZkNjllMGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkZGRhNTM5YjQ3ZDUzMWQ2NDMwNjUzZWE4YzUxYzIwZTVjNWJlNzVmZDE2Y2M4MTQxZDJkMzliYTNkZGI4ODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUwMGQ2ZGMyZmMyNjMzYWU3OTNiOGExNmMwZTQ2MWQzZmU3YjZkMWVmNWZjYTBjMjdkYmU3YTIwMDJkYTc4MDcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4a10cb0d0c8f44a79bf0f5e8a043bdf1",
+      "statement": "企业原生模型请求每轮重新核对父会话并生成调用 ID，通过共享准入执行当前模型、权威部门规则、脱敏和原子次数预留。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/api/routes/employee_inference.py#L63-L105",
+          "version": "repo-lines-v1:sha256:5361a84c21a77abf86ba2b7724f2af3e06bc4c093a44f5828040ea141735c540:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwYjc0YWQxMWYwMTRmMzVlMDY5YTY4NjhlYTZlZDVmODhmOGNiYjQ1Mzg5MTE4OWJhOWJkODFkYjFjZTBmYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxMDIyNDMxZTFjNjVhMDY1MmNlZDIzZTQxNWI3YjY3NGIyMmExM2RlNzEzODNhZmVkODAwYTUzOTNjYjczZTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmYmQwMDkzMTRiYzI3MDg0MTY3MzRhMDJhZTVmZjM5YTFlNDhhMDUwYmU5MWY0M2IyZmFhOTIwMDJjNjJiZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/gateway_calls.py#L188-L242",
+          "version": "repo-lines-v1:sha256:b39f3801a7e5d805dc107025e9e3afd2b2b34a4809220db9f603d394338e6571:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0ZTJmYzliOWM2MTg1Y2I2ZTdkMWQ5ZjE1OTUxNzg5MGVmOGQwYTQ5NTljMjkzYTIxZTgwNjk0ODk5NDdkNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllNTJjOGU5MzNiMzY2YjU2YTQ5ZTk4ZjU4Mjk0YWE4YTJhMGU3NTllMzE1NDhkNzE3YWE1Y2E2M2IyNjc0YzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNkZGRkZjg2N2NkYmMwNjRkMzc1MGIzYjczYTg3ZmMwZDE1MWI3MmFiMDUyNjVhYzkwMzNmOTFmNTA2ZWIzMDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU4ZDEwZWIxOTliOTUyOTMyOWYzYTA0YmQ2ZDNmOWZjMzVhNWY5MmZhODU3OTBlYjBlOWZmODg3OTU4MzFiM2QifQ"
+        },
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/gateway_calls.py#L291-L326",
+          "version": "repo-lines-v1:sha256:70ec511b4b97562b984455fd75d880e4097387e2f64bd0e1f99e692fd14a3dd0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmMDM4ZDBmMDczODA0NWFlY2RkY2YxYzlmYWYwOGVlNzRlMTQ1NGY0NWQxNDdkMWQ2NWNkY2M0ZDdlNGJiMWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwYmQwYTM5YjI3ZGM4MzgzOWNmZWY3ZTFhZjA1YWRhZTUyNjdkZmRiYWQwMGI3Y2I0ZDMxMGE2MDAxY2M0M2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e2d72d4356cf43ea86a5a32df57531be",
+      "statement": "管理员使用独立 Cookie／CSRF，员工身份撤回和停用由数据库撤权版本配合在线验证使旧凭据失效。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/api/routes/admin_auth.py#L179-L255",
+          "version": "repo-lines-v1:sha256:13a12b607159e3cf88762c4590cc550510535ffa3e21db3beea1591fb11e90b8:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjOTU1YjYzNjZjYzUxMWNlZjgxYTg0ZDdmYTljN2UwOWY0YTZhYmY5MGFkOGE4YzhhMjRkY2MwMzc3MjBlNTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcyMDg1MzI5MTBjZmNlZmU1ODcwM2Q0MzQ0NWE5YzIwMmIxMjQ4NzcyZjE2ZWY1YTE2MzBlNjJmMjVkZjAyNzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyNGM0NDVkMWU0MGZmZmE2OTUwMDM5Njg0MzdhNGM1ZjhmZDM2ODExMjU3YzlmYzZjMWZiMmRmMWE5ZDY1NzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/api/routes/workbench_auth.py#L410-L420",
+          "version": "repo-lines-v1:sha256:7162a3bb3379bbc204b503f421a40f6101dca6fc198aa336b2f5a6fa25953f74:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiNTM1NGQwN2Y4OTY0ZjA1YmQ2ZjliOTkwNjA3MWU1NjViNzYzOWIwZWZkMzdiNjY0MjhhN2NhMDRhZGI4MTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5YTJkZGY4YTY1MmI5NWUzMjFkYWQ1NTA2ZGZiYzZjMmE4YjE2YTRmODgxZDhlZTZjNjFjYzgwOWY4ZjE2M2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhNzk3OTEwOTM2Zjg4M2FlNmQ2Mjk3M2ZlNmYxOGE2NDY4ZjcyZDU4MmU5ZjNmNjQ1ZjhjNDRlNGQ0YWM4NmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4MjFhN2MzNmYzZTc5ZmY4ZGNiNDVhNWRhZjcwYjAwNzcyOWZhYTE5Y2UwNDRiYWJlMmFkNzdmY2FmYzE1MzIifQ"
+        },
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/migrations/versions/0004_employee_auth_generation.py#L12-L44",
+          "version": "repo-lines-v1:sha256:464bbba39f24377aa7bd8d64c48f20d9f113bfa426fca8a6c5938574d5c40cbf:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2MTNmODNjNmFkMTgzMzRlODg5MGQzYTZiOWUyYzgyN2JlMWRmMjllNzkwYjMwNzBiYjJjOTA4ZWUyOWZkNjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1ZDhhZGVjMGRmNGY0MWUzZGVjN2QwZjc1YTUyNTNhZmE4Y2NiZGQwYTdkNzY5ZGY1NDA0NzQ2MzdjOGRmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0NDYyMWUwNWNlMzQ5YTI3ZTgzMzZjYzY4ZTQyOTI3N2Q4ZmE2MzJhNWY0OTkyYmJkMzAzYzMxZDNkODU5ZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRlZTgzYzZmMTQzNDg2NDE1ZWQzZWI3ZDFjNmM0ZDNiMGZkN2YyZWQ3MzhmNmI3ZTdkM2I2ZWIwOGI3ZmI4MTcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c61be1c8189847f7a2fbe2c7939045e6",
+      "statement": "管理端员工名册和会话有真实接口接入，总览、治理、费用与审计含演示或合成内容。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/frontend/admin-web/src/App.tsx#L29-L100",
+          "version": "repo-lines-v1:sha256:c5617b79b6bb63c8cafbf97e6eda2454127f82935428813cda8b3a0291c1752b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmYzMzZGE1MTNkZWZjMmZkZjg3YzNiNjY2OTkyYmMwZTUyMmZhZTA5N2YxMjYxZDg3MDIxOGUxNGY5ZTY5NzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyMmIxZjVmNTI3MTAyZDI3YzNlYjhhMGM2OTdlYzg4NjQwYTY4ZWE3ZjVkMGFjY2IyMzg2ZTkxNGE0MTBjYTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyNmU3MTFjYjQzY2NhNmUyYTc5MGYwZTJlZDY5MzhmN2ZhMjVhNDdjYjI2NjgxYmYwZTYzMTQ1YzljMjFhZGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0ODRjMDdjZmU0YTczMDY3M2FjYjkyYTg4NDAzNzBmMmQwZTBhMzVmZGNhYTY0YTI2MzNlNDljODUwNmNkZDMifQ"
+        },
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/frontend/admin-web/src/rosterApi.ts#L19-L57",
+          "version": "repo-lines-v1:sha256:572aafef8e7f2e7fc1c438941969be3b34c449db8fa3134d36ec725d83c343b7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkYTg0NmFmNDM5MTE0MWM1OGYyNDQ2YjM0MzJkY2UwYWFlMjY2ZDFmZWQ4N2IyYzI1MmFiM2M4ODllMTZiMzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhYzUyMjc1NWIxZDU2OTQyMDYzN2ZiMGQwMTFhYzE0OWJlMjY0YTI3MmVlOTI0MmNiZGFmNTUwNmE1YTkxMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEzZWE5Y2I4NWJjNmE5MWZlZjFjMzg4MmNkY2Q5MDgyZjc5NTgyMTcyN2U3MTdjMGM5Y2YyNWQxMDQyYzdjMzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9faf3cdf562846989714c5c0bc438421",
+      "statement": "gateway.v1 最终结果可以写 token 用量对账，原生聊天 forward 仅更新结果状态而未复用该计量函数，不能由收到回复推出费用已核对。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/gateway_calls.py#L99-L116",
+          "version": "repo-lines-v1:sha256:bb179179c1083eae3c6efe5ed7d6725ce77c2b31ba842e1de62c53aeb2080a2a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMjc0NzYyZjg2MmFlNjFhODdjZjc4NTJkMTc5NDU4MjJjNjFlOGJmMDE3MTNmY2RkMTg3NTg0ODQ1NzVlOWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhODQ5NmVlOTY0MjcyZmM5MTFhMmMyMmVlNDFkYTBmY2U3Zjg0OWJmYWRlMzQwNjUxMmJlMWQyYzgxODhjZWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkNjE1ODNkMzM4ZTAwMWNmNWZmMDI5YTY5ZWU4NjNkNjBhZTc3MTUwMmFlOWY2OGQzOGUzMTQyZjRkZjBiNjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1MTI5MWRiNWMwNTUyOTc0MWYxMmNkNGYwMjRkZTc4NzIxZmUxNTZjNjVkZWUwMGRiMzA5MzFmMmUyNTZlZTAifQ"
+        },
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/hermes_chat.py#L86-L155",
+          "version": "repo-lines-v1:sha256:f1b59084afc1d841c2b27b6a01f1f5f7cba1270aea604a71b2bcb8d5cb1a27b9:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxMWQxODFhMzBlN2UyZmYwZGE5OGU3ODgzOGNmNTE0ZDAxZjFiMjA4OWFhNjFmZTlmMzdiMDYxMzcwYzMyYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3ODZiZDNmNTllYWU3M2M0Yjk3ZjZlMWNhMTRjYzc3NzgwNmQwNDVjMmE4Njg5ODNjN2Y1Y2E5NDQ1NDBhMmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkNzk4ZjYzYmY1OTI0NTFhOTk0MTc5NDlhZGUwYTI2YmYwZjE5ODY3NmIxZjhhMWQ2ZDE4OWQzYWFmYjQ2NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_587756d4ad9445b3a01a3cb8e7d61810",
+      "statement": "现有技能接口实现按部门发布、签名及受控下载和撤回，后续全员发布与工具目录在交接中仍须按候选和交付状态核对。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/api/routes/company_skills.py#L66-L174",
+          "version": "repo-lines-v1:sha256:ce43c9553d10357bcb1d123173fce95879176d2ebbc3a8a4adbef52f0c1eba08:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhMmQ5ZDYzOWY3MmZiMTQxNDExMjM3ZmUzMjcxNjJhYmRhN2QwM2MwZWQwNGM1OTU2YzM5NmZiMWRjODkzMzhjIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzMGMxZjE4OGYxNDJlZDdhODI0NjgwYjIwNzE3MmM1NTE5YmM2MTRhNDhmZGE3Y2YxNjdlZGI4ZGRmNzk5NTZjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjNmU5YTY3OTAzOGQzNmVhODFhYjg0YzU3ZTI0OGVmMzE1OGZmYmVmMjhlYmQxZTIwNjQyOTlmNmVmZTIzNjBmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://handoff/2026-12-05-workspace-changes.md#L11-L20",
+          "version": "repo-lines-v1:sha256:270ecbe8488cead1e7f3614cd81da8881fe8a5fa9cc9048b90437890b7e315e6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NjgyYmU0M2QyNTYyMjdiYzVlMzJiZjlhMWYyZTBhZTdmZTYzMWY3NTkxMDA3ZjU1NzI4YzhiMzBiY2ZhMzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwYTNkNmUwZGJlMmY0OGQ4MWRlMmUzOGMyZjU3MzEyNTEzMGFjNzRhOGZlODlkMmU4YjhlYThjN2ViMWZjZDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3YTczMzUwZTM2NmQxYTg3ZTZkNzMwYmM3NmJjZDMxMWNiZGU5OTlmYjExOTcyOGU4OGFhYWU3ZWVlMDEzMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1ZmY3ZjY0ZDUyNGM4MzkwOGFlODI0Yjg1NjE4NTY1N2M5MDYxZGVhMmFmNGRmNTZmMjlhNTIyNTMyYjBmOTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a671bbb3911445339d32a56ecc6b2a57",
+      "statement": "企业后端要求 Python >=3.12，Hermes 使用锁定 PM/pnpm 且 Python 测试统一由 run_tests.sh 组织，两套工程不能混用包管理入口。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/backend/pyproject.toml#L5-L17",
+          "version": "repo-lines-v1:sha256:121169dc46535c221866670e7e0343c37e88e41d2fbf00398bbbda0be985c2d3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMmE4MWMzODM2ZWRlZjJkMGJhMTFkMjM1M2ZiNmRhYmM3NzcxNTBhN2NhODNlYTBkOWU5YTcwMzEzZmVhYmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiNjAzZTYwNjE2OGIyNGJmMjA0ZDc3NDk5MjA5N2U3OTYzZWI3MmUzYzJjNzY0NmU0MTI1ZDNmNWYwMzkwOTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxMWRlMmY1ZDYwNWVmMzZjOTI5YzNlNzJmYmFiZTcxY2I4ZmVmOThiZWE0MmJjYTRhMzBjOTcyYmIwNjI3YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzYTM2NjkzZTc0ZWRiZjk5NjNiOTUzNDE5NjgyNDRhYWJkYmE3MDcxNzJlOWJiYTY4NGRmOTc5MDdiYTM5NTQifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/CONTRIBUTING.md#L124-L162",
+          "version": "repo-lines-v1:sha256:a362f7969ef4f993a336ae141de1a89b6e1237f9c8df064906cd52e1fab69207:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0M2M4MTJmNjI2NjcwMjFmZWUzNjg3ZWIyNThmMjFlNWY1NGMxNjZmZDU3NmJhMTExNjIzMzhlZTI0YmY5NWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3OGM1MTA4MGNiMmNkNDc2NGZiODExMWUyYTkwNDA0ZjVkNmI5NDc5YzAyMjI4YzZhZGYxNTk0YTQ2NTdlMGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4NTFkOGIyN2U3NmExYjU2NDMxNmU3NzVmMzc4NTQ4Y2UyNzYyZjIzZGY3NjA5ZjBkZTE1YmY1NzU1ODRmYmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4NjA4NWQ3MmUzNGFhNTYwMmQ3ZmE5ZGQyODZiZDA5NDRkOWI0NmI0Mzc5ODc3ZTA0MzdmNGNlNjM4YTcyMTkifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/package.json#L6-L7",
+          "version": "repo-lines-v1:sha256:cb0e918513b7834e5132e373c01a297b872303e8220e6e8e1cc800b765958b78:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ4MzNkNTk0OWMwM2E0MGNhOTUyNDkxNjEwYTY2NTk2NDRiM2FhNDY2MzYyZjc5OTAyMGRiZjE5ODE1NDdkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGFiMDM4NmI2ZGZjZTg4ZDdhNzZhYmYwZGE1MDdhZGExOGI2NzgwMzRjZmJhMjA4MjEyN2U3ZmRlMzc2ZjY3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmUzODUwNzRiNzRhYjA2MjIwODE3ODQwMWUxOTg4NTZjYjgxYjI3OGQ4ZDkwNGE1Yzk3ZWFlMjZjYmRhOTBkYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjFiZjViMzdkYTFlZTVhNTg5NGEyNWU1ZGJmYjFhNDY2YWM0NDJmN2M0YjM2YjM4Yzk4MDc4ZWNlYzhkNGZhNSJ9"
+        },
+        {
+          "resource": "repo://ajazz/hermes/scripts/run_tests.sh#L1-L31",
+          "version": "repo-lines-v1:sha256:9d38818d29f6dda42ca495577a152f0ceb49c09be05ed3cb23a6e0a4d2386fc4:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkOTVmYzA0YTgwYzk1MmY0OWNlNDE4ODYyN2M1M2IwZmJlOGM0NDA0MWI5NTJkNTkyYWNkMWRlOTk4NjE0NjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkMThkYzU1OWFmZTY4OGY4NzM0MWYwMzc2NjhhMjliMmQzNjU2YzNmZjk3YTFiZDRhNWNmODI0M2E0MzFjM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4Y2Q2YzFlZmY1MmNmY2I2YTI3ZTI0ZWRjOGRhY2E1Y2NjYWVkOGZjNmM3ZGMzZDIwMzRlN2JmNjU5MDhkYTYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5c7333bb473a4adf96402aea8d091716",
+      "statement": "企业工程根 build 还串联旧客户端包，管理端专项入口由 dev:admin 和 build:admin 定义。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/package.json#L12-L21",
+          "version": "repo-lines-v1:sha256:8b67b358b5fae7dfa9a595e77dd1dad3e282f39dfe43b074f73bd95e857bb692:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0ODMzZDU5NDljMDNhNDBjYTk1MjQ5MTYxMGE2NjU5NjQ0YjNhYTQ2NjM2MmY3OTkwMjBkYmYxOTgxNTQ3ZGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZjdjODA0MTE0OWM4NGMxNDM3NGU4OWZmOWRlMjc0ZmY5NWNhZGQ4YTVjNzgwMzA5ZDA2MjdjN2ZkNzY4ZTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwMzk5OTk0MWM2YjhiNmQyMGNlMmJlNDQ4ZmU1Mzc1YTQ0NGY4Y2Y2Y2U4ODliNWYzOWIxZjdjY2U2YmNhNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY2YzYzYTE0YTU2NGY1OThlOTIwNWQ1NDgyN2ZiZGQzMzNiYjIwNWYyNTZiNTMxODA1MTczM2UwMDI3ZThjNTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0c56cab308c140abb74407831c57d460",
+      "statement": "客户端两组专项涵盖心跳恢复、关闭与凭据管道，部署 checker 有六个配置约束回归用例。",
+      "evidence": [
+        {
+          "resource": "repo://ajazz/ajazz-ai-workbench/deploy/server/test_check_config.py#L13-L60",
+          "version": "repo-lines-v1:sha256:6a7791aaeb545726631cfcbf7fbe0821428513adfb09f4d8924b710a31e9c76b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkNTk0NmNjN2RlM2IwYjliMjBmMTFhMzJiZDUwNDFkNWE1NzUxNTg0ZWEzM2ZmNmMwYjliZWRkMTgwMzlmM2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhNWM0MWE3ZDdkMmU3NjNmYzgyODRkNTJjMzUwZDUxOWZkNjBkNDExZGI4YmJjOWJkNmFiMGFmZDE2NTI0OWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMwN2I5N2UzMDc2OTRmM2U0Nzc0NDBkNWQ1NTk2MzZiNjY0NTRkMTJhOTVjNzcxNjJjZjdiZDgyZGQxNWY5MzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkNDEzNDBjYzIzOWExNTljZTliNjAyMmU5ZjYzMjI4MzJlMmVhZDc2Y2FlOWU0NzU0ZDIxMGViOGZiNmQ1ZTgifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/test/owned-gateway.test.cjs#L12-L34",
+          "version": "repo-lines-v1:sha256:41c96e67e18532b1603d924ccb52d92f4a3ba88041ad428c0a8ab304ef6f4bf9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyZjg3ZTA0ZGY4NGMwMjBlN2FjNzNkMjA4ZTgwYzFiYTM4MzVlZTRkMWMxOGQxYzgxYzdhM2RlMjM1MDA5N2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2ZjViNDBiMTU4NDU3ZDE3ODY0ZjIxNzkwNzg2ZGQ1YTJlY2RiNjRiNjZhNjUxZjc4OGQ0ZTI1Y2QzMzAzZDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0MzY1MzBmMTkwOGMxZjUzMDRjOTU4N2Y5MWRkZmFiNjY0ZmM3MzE3NTdlNGI5YWM2MWI5ZTVmMGMyMzZiNjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://ajazz/hermes/enterprise-workbench/desktop/test/session.test.cjs#L10-L144",
+          "version": "repo-lines-v1:sha256:ab9610ecda7fa5caa9b8500d2bb83db7e2c7d48a5ddf99a17e385e0b8e7db2cb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhY2RlYjJkM2E4ZDA4M2I2MThlNDNkZTJlYmE4ODlhYjVjOGUyZjc1Mzk1MmM3MWY5Mjg4YWQ5NWRjNWI2OThhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmNmY1YjQwYjE1ODQ1N2QxNzg2NGYyMTc5MDc4NmRkNWEyZWNkYjY0YjY2YTY1MWY3ODhkNGUyNWNkMzMwM2QyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlYjU2NjljOWQyYTA1Zjk2M2JjYzg5OTJhNmZlMGE0NDlmZGQ0ZDkxNTE4ZmU5MDczYjQ3OTM2NTkzNmQ1NjUwIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-07T06:02:18.387Z"
+  }
+}

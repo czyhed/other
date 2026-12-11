@@ -1,0 +1,1329 @@
+--- a/backend/app/ajazz_workbench/api/routes/admin_roster.py
++++ b/backend/app/ajazz_workbench/api/routes/admin_roster.py
+@@ -10,7 +10,7 @@
+ 
+ from ajazz_workbench.api.routes.admin_auth import Admin, AdminError, AdminRoute, Writer
+ from ajazz_workbench.db import get_db_session
+-from ajazz_workbench.models import Department, Employee, EmploymentStatus, EnterpriseIdentity
++from ajazz_workbench.models import Department, Employee, EmploymentStatus
+ from ajazz_workbench.repositories import roster
+ 
+ router = APIRouter(prefix="/api/admin", tags=["admin roster"], route_class=AdminRoute)
+@@ -59,13 +59,14 @@
+     model_config = ConfigDict(extra="forbid")
+     department_id: UUID | None = None
+     status: EmploymentStatus | None = None
++    supplemental_skill_department_ids: set[UUID] | None = Field(default=None, max_length=200)
+ 
+     @model_validator(mode="after")
+     def require_change(self):
+         if not self.model_fields_set or any(
+             getattr(self, k) is None for k in self.model_fields_set
+         ):
+-            raise ValueError("Supply a department id or status")
++            raise ValueError("Supply at least one non-null roster field")
+         return self
+ 
+ 
+@@ -84,18 +85,8 @@
+ def employee_rows(enterprise: str):
+     # The composite FK joins both enterprise and department id. Scope the source too.
+     # EXISTS preserves pagination/count even if several identities map to an employee.
+-    verified = (
+-        select(EnterpriseIdentity.employee_id)
+-        .where(
+-            EnterpriseIdentity.enterprise_id == Employee.enterprise_id,
+-            EnterpriseIdentity.employee_id == Employee.id,
+-            EnterpriseIdentity.provider == "dingtalk",
+-            EnterpriseIdentity.verified_at.is_not(None),
+-        )
+-        .exists()
+-    )
+     return (
+-        select(Employee, Department, verified)
++        select(Employee, Department, roster.verified_dingtalk_employee())
+         .join(Department)
+         .where(Employee.enterprise_id == enterprise, Department.enterprise_id == enterprise)
+     )
+@@ -189,6 +180,16 @@
+     if data.department_id is not None:
+         department = await target_department(db, enterprise, data.department_id)
+         employee.department_id = department.id
++    if data.supplemental_skill_department_ids is not None:
++        ids = data.supplemental_skill_department_ids
++        found = await db.scalars(
++            select(Department.id)
++            .where(Department.enterprise_id == enterprise, Department.id.in_(ids))
++            .with_for_update(read=True, key_share=True)
++        )
++        if set(found) != ids:
++            raise AdminError(404, "not_found")
++        await roster.replace_skill_departments(db, employee, ids)
+     if data.status is not None:
+         employee.status = data.status
+     view = employee_view(employee, department, verified)
+--- a/backend/app/ajazz_workbench/api/routes/company_skills.py
++++ b/backend/app/ajazz_workbench/api/routes/company_skills.py
+@@ -3,16 +3,23 @@
+ import base64
+ import binascii
+ import hashlib
++from datetime import UTC, datetime
+ from typing import Annotated
+ from uuid import UUID, uuid4
+ 
+-from fastapi import APIRouter, Depends, Request, Response
+-from sqlalchemy import cast, select
++from fastapi import APIRouter, Depends, Query, Request, Response
++from sqlalchemy import String, cast, distinct, func, or_, select
+ from sqlalchemy.dialects.postgresql import JSONB
+-from sqlalchemy.exc import IntegrityError
++from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+ from sqlalchemy.orm import defer
+ 
+-from ajazz_workbench.api.routes.admin_auth import Admin, AdminError, AdminRoute, Writer
++from ajazz_workbench.api.routes.admin_auth import (
++    Admin,
++    AdminError,
++    AdminRoute,
++    AdminSession,
++    Writer,
++)
+ from ajazz_workbench.api.routes.workbench_auth import (
+     DB,
+     ActiveEmployee,
+@@ -26,8 +33,19 @@
+     signature_payload,
+     signing_key,
+ )
+-from ajazz_workbench.contracts.company_skills import CompanySkills, CompanySkillView, PublishSkill
+-from ajazz_workbench.models import CompanySkillRelease, Department
++from ajazz_workbench.contracts.company_skills import (
++    CompanySkills,
++    CompanySkillView,
++    DepartmentCoverage,
++    PublishSkill,
++    SkillAudience,
++    SkillAudit,
++    SkillAuditRecord,
++    SkillCoverage,
++)
++from ajazz_workbench.models import CompanySkillRelease, Department, Employee, EmploymentStatus
++from ajazz_workbench.models.company_skill import CompanySkillAuditEvent
++from ajazz_workbench.repositories import roster
+ 
+ admin_router = APIRouter(
+     prefix="/api/admin/skills", tags=["company skills"], route_class=AdminRoute
+@@ -63,6 +81,92 @@
+     return CompanySkills(items=[release_view(row) for row in rows])
+ 
+ 
++@admin_router.get("/audit")
++async def skill_audit(
++    admin: Admin,
++    db: DB,
++    release_id: UUID | None = None,
++    limit: Annotated[int, Query(ge=1, le=200)] = 50,
++    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
++) -> SkillAudit:
++    event, release = CompanySkillAuditEvent, CompanySkillRelease
++    query = (
++        select(
++            event.release_id,
++            event.action,
++            event.actor,
++            event.occurred_at,
++            event.upgraded_from_id,
++            release.skill_name,
++            release.version,
++            release.scope,
++            release.department_ids,
++        )
++        .join(release, release.id == event.release_id)
++        .where(release.enterprise_id == admin.policy.enterprise)
++    )
++    if release_id is not None:
++        query = query.where(event.release_id == release_id)
++    rows = await db.execute(
++        query.order_by(
++            func.coalesce(event.occurred_at, release.published_at).desc(),
++            event.release_id,
++            event.action.desc(),
++        )
++        .limit(limit)
++        .offset(offset)
++    )
++    return SkillAudit(items=[SkillAuditRecord(**row) for row in rows.mappings()])
++
++
++def target_departments(enterprise: str, audience: SkillAudience):
++    query = select(Department.id, Department.name).where(Department.enterprise_id == enterprise)
++    if audience.scope == "departments":
++        query = query.where(Department.id.in_(audience.department_ids))
++    return query
++
++
++def require_target_departments(audience: SkillAudience, found: int) -> None:
++    if audience.scope == "departments" and found != len(set(audience.department_ids)):
++        raise AdminError(404, "not_found")
++
++
++@admin_router.post("/preview")
++async def preview_skill(data: SkillAudience, admin: Writer, db: DB) -> SkillCoverage:
++    enterprise = admin.policy.enterprise
++    departments = target_departments(enterprise, data).subquery()
++    memberships = roster.skill_department_memberships(enterprise)
++    members = (
++        select(memberships.c.employee_id, memberships.c.department_id)
++        .join(departments, departments.c.id == memberships.c.department_id)
++        .join(Employee, Employee.id == memberships.c.employee_id)
++        .where(
++            Employee.enterprise_id == enterprise,
++            Employee.status == EmploymentStatus.ACTIVE,
++            roster.verified_dingtalk_employee(),
++        )
++        .cte()
++    )
++    total = select(func.count(distinct(members.c.employee_id))).scalar_subquery()
++    rows = (
++        await db.execute(
++            select(departments.c.id, departments.c.name, func.count(members.c.employee_id), total)
++            .outerjoin(members, members.c.department_id == departments.c.id)
++            .group_by(departments.c.id, departments.c.name)
++            .order_by(departments.c.name, departments.c.id)
++        )
++    ).all()
++    require_target_departments(data, len(rows))
++    return SkillCoverage(
++        scope=data.scope,
++        employee_count=rows[0][3] if rows else 0,
++        departments=[
++            DepartmentCoverage(id=id, name=name, employee_count=count)
++            for id, name, count, _ in rows
++        ],
++    )
++
++
+ @admin_router.post("", status_code=201)
+ async def publish_skill(
+     data: PublishSkill,
+@@ -71,22 +175,67 @@
+     db: DB,
+     key: Annotated[object, Depends(release_signer)],
+ ) -> CompanySkillView:
++    view = await create_release(data, admin, db, key)
++    request.state.admin_object = view.id
++    return view
++
++
++@admin_router.post("/{id}/upgrade", status_code=201)
++async def upgrade_skill(
++    id: UUID,
++    data: PublishSkill,
++    request: Request,
++    admin: Writer,
++    db: DB,
++    key: Annotated[object, Depends(release_signer)],
++) -> CompanySkillView:
++    predecessor = await db.scalar(
++        select(CompanySkillRelease)
++        .options(defer(CompanySkillRelease.content))
++        .where(
++            CompanySkillRelease.enterprise_id == admin.policy.enterprise,
++            CompanySkillRelease.id == id,
++        )
++    )
++    if predecessor is None:
++        raise AdminError(404, "not_found")
++    view = await create_release(data, admin, db, key, predecessor)
++    request.state.admin_object = view.id
++    return view
++
++
++async def commit_release_with_audit(db: DB) -> None:
++    """Commit the release and its audit event together and recover the session on failure."""
++    try:
++        await db.commit()
++    except SQLAlchemyError:
++        await db.rollback()
++        raise
++
++
++async def create_release(
++    data: PublishSkill,
++    admin: AdminSession,
++    db: DB,
++    key,
++    predecessor: CompanySkillRelease | None = None,
++) -> CompanySkillView:
+     enterprise = admin.policy.enterprise
+     departments = sorted({str(id) for id in data.department_ids})
+-    found = (
+-        await db.scalars(
+-            select(Department.id).where(
+-                Department.enterprise_id == enterprise, Department.id.in_(data.department_ids)
++    if data.scope == "departments":
++        found = (
++            await db.scalars(
++                target_departments(enterprise, data).with_for_update(read=True, key_share=True)
+             )
+-        )
+-    ).all()
+-    if set(map(str, found)) != set(departments):
+-        raise AdminError(404, "not_found")
++        ).all()
++        require_target_departments(data, len(found))
+     try:
+         content = base64.b64decode(data.package_base64, validate=True)
+         name, description = inspect_package(content)
+     except (ValueError, binascii.Error):
+         raise AdminError(422, "invalid_skill_package") from None
++    if predecessor is not None and name != predecessor.skill_name:
++        raise AdminError(422, "skill_name_mismatch")
+     public = public_signing_key(key)
+     release = CompanySkillRelease(
+         id=uuid4(),
+@@ -95,6 +244,7 @@
+         description=description,
+         version=data.version,
+         department_ids=departments,
++        scope=data.scope,
+         status="published",
+         content=content,
+         size_bytes=len(content),
+@@ -107,13 +257,23 @@
+     db.add(release)
+     try:
+         await db.flush()
+-        view = release_view(release)
+-        await db.commit()
+-    except IntegrityError:
++    except IntegrityError as exc:
+         await db.rollback()
+-        # A version can never be replaced, including after withdrawal or retries.
+-        raise AdminError(409, "skill_version_exists") from None
+-    request.state.admin_object = release.id
++        if getattr(exc.orig.__cause__, "constraint_name", None) == "uq_company_skill_version":
++            # A version can never be replaced, including after withdrawal or retries.
++            raise AdminError(409, "skill_version_exists") from None
++        raise
++    db.add(
++        CompanySkillAuditEvent(
++            release_id=release.id,
++            action="publish" if predecessor is None else "upgrade",
++            upgraded_from_id=predecessor.id if predecessor is not None else None,
++            actor=admin.policy.actor,
++            occurred_at=release.published_at,
++        )
++    )
++    view = release_view(release)
++    await commit_release_with_audit(db)
+     return view
+ 
+ 
+@@ -121,6 +281,7 @@
+ async def withdraw_skill(id: UUID, request: Request, admin: Writer, db: DB) -> CompanySkillView:
+     release = await db.scalar(
+         select(CompanySkillRelease)
++        .options(defer(CompanySkillRelease.content))
+         .where(
+             CompanySkillRelease.id == id,
+             CompanySkillRelease.enterprise_id == admin.policy.enterprise,
+@@ -129,24 +290,57 @@
+     )
+     if release is None:
+         raise AdminError(404, "not_found")
+-    release.status = "withdrawn"
++    if release.status == "published":
++        release.status = "withdrawn"
++        db.add(
++            CompanySkillAuditEvent(
++                release_id=release.id,
++                action="withdraw",
++                actor=admin.policy.actor,
++                occurred_at=datetime.now(UTC),
++            )
++        )
+     view = release_view(release)
+-    await db.commit()
+-    request.state.admin_object = release.id
+-    return view
+-
+-
+-def authorized_releases(enterprise: str, department_id: UUID):
++    await commit_release_with_audit(db)
++    request.state.admin_object = view.id
++    return view
++
++
++def authorized_releases(enterprise: str, employee: roster.RosterEntry):
++    memberships = roster.skill_department_memberships(enterprise, employee.employee_id)
++    department_match = (
++        select(memberships.c.department_id)
++        .where(
++            cast(CompanySkillRelease.department_ids, JSONB).has_key(
++                cast(memberships.c.department_id, String)
++            )
++        )
++        .correlate(CompanySkillRelease)
++        .exists()
++    )
++    # The auth generation also changes when a verified identity is revoked. Recheck
++    # it in the same statement that selects the release, including for enterprise scope.
++    active = (
++        select(Employee.id)
++        .where(
++            Employee.enterprise_id == enterprise,
++            Employee.id == employee.employee_id,
++            Employee.status == EmploymentStatus.ACTIVE,
++            Employee.auth_generation == employee.auth_generation,
++        )
++        .exists()
++    )
+     return select(CompanySkillRelease).where(
+         CompanySkillRelease.enterprise_id == enterprise,
+         CompanySkillRelease.status == "published",
+-        cast(CompanySkillRelease.department_ids, JSONB).contains([str(department_id)]),
++        active,
++        or_(CompanySkillRelease.scope == "enterprise", department_match),
+     )
+ 
+ 
+ @workbench_router.get("")
+ async def employee_skills(employee: ActiveEmployee, settings: Config, db: DB) -> CompanySkills:
+-    query = authorized_releases(settings.dingtalk_corp_id, employee.department_id)
++    query = authorized_releases(settings.dingtalk_corp_id, employee)
+     rows = await db.scalars(
+         query.options(defer(CompanySkillRelease.content)).order_by(
+             CompanySkillRelease.published_at.desc()
+@@ -157,7 +351,7 @@
+ 
+ @workbench_router.get("/{id}/download")
+ async def download_skill(id: UUID, employee: ActiveEmployee, settings: Config, db: DB) -> Response:
+-    query = authorized_releases(settings.dingtalk_corp_id, employee.department_id)
++    query = authorized_releases(settings.dingtalk_corp_id, employee)
+     release = await db.scalar(query.where(CompanySkillRelease.id == id))
+     if release is None:
+         raise AuthError(404, "not_found")
+--- a/backend/app/ajazz_workbench/contracts/company_skills.py
++++ b/backend/app/ajazz_workbench/contracts/company_skills.py
+@@ -2,15 +2,39 @@
+ from typing import Literal
+ from uuid import UUID
+ 
+-from pydantic import BaseModel, ConfigDict, Field
++from pydantic import BaseModel, ConfigDict, Field, model_validator
++
++SkillScope = Literal["enterprise", "departments"]
+ 
+ 
+-class PublishSkill(BaseModel):
+-    model_config = ConfigDict(extra="forbid")
++class SkillAudience(BaseModel):
++    model_config = ConfigDict(extra="forbid", frozen=True)
++    scope: SkillScope = "departments"
++    department_ids: tuple[UUID, ...] = Field(default=(), max_length=200)
++
++    @model_validator(mode="after")
++    def validate_scope(self):
++        if (self.scope == "departments") != bool(self.department_ids):
++            raise ValueError("Department targeting requires a nonempty department list")
++        return self
++
++
++class PublishSkill(SkillAudience):
+     version: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+-    department_ids: list[UUID] = Field(min_length=1, max_length=200)
+     # Transport envelope only; decoded bytes MUST be a native ZIP with SKILL.md.
+     package_base64: str = Field(min_length=1, max_length=5_592_408)
++
++
++class DepartmentCoverage(BaseModel):
++    id: UUID
++    name: str
++    employee_count: int
++
++
++class SkillCoverage(BaseModel):
++    scope: SkillScope
++    employee_count: int
++    departments: list[DepartmentCoverage]
+ 
+ 
+ class CompanySkillView(BaseModel):
+@@ -21,6 +45,7 @@
+     description: str
+     version: str
+     department_ids: list[str]
++    scope: SkillScope
+     status: Literal["published", "withdrawn"]
+     sha256: str
+     signature: str
+@@ -34,3 +59,19 @@
+ 
+ class CompanySkills(BaseModel):
+     items: list[CompanySkillView]
++
++
++class SkillAuditRecord(BaseModel):
++    release_id: UUID
++    action: Literal["publish", "upgrade", "withdraw"]
++    upgraded_from_id: UUID | None
++    actor: str | None
++    occurred_at: datetime | None
++    skill_name: str
++    version: str
++    scope: SkillScope
++    department_ids: list[str]
++
++
++class SkillAudit(BaseModel):
++    items: list[SkillAuditRecord]
+--- a/backend/app/ajazz_workbench/models/company_skill.py
++++ b/backend/app/ajazz_workbench/models/company_skill.py
+@@ -3,7 +3,7 @@
+ from datetime import UTC, datetime
+ from uuid import UUID, uuid4
+ 
+-from sqlalchemy import JSON, CheckConstraint, DateTime, LargeBinary, UniqueConstraint
++from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, LargeBinary, UniqueConstraint
+ from sqlalchemy.orm import Mapped, mapped_column
+ 
+ from ajazz_workbench.models.base import Base
+@@ -14,6 +14,11 @@
+     __table_args__ = (
+         UniqueConstraint("enterprise_id", "skill_name", "version", name="uq_company_skill_version"),
+         CheckConstraint("status IN ('published','withdrawn')", name="ck_company_skill_status"),
++        CheckConstraint(
++            "scope = 'departments' OR "
++            "(scope = 'enterprise' AND CAST(department_ids AS TEXT) = '[]')",
++            name="ck_company_skill_scope",
++        ),
+     )
+     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+     enterprise_id: Mapped[str]
+@@ -21,6 +26,7 @@
+     description: Mapped[str]
+     version: Mapped[str]
+     department_ids: Mapped[list[str]] = mapped_column(JSON)
++    scope: Mapped[str] = mapped_column(server_default="departments")
+     status: Mapped[str] = mapped_column(default="published")
+     sha256: Mapped[str]
+     signature: Mapped[str]
+@@ -31,3 +37,22 @@
+     published_at: Mapped[datetime] = mapped_column(
+         DateTime(timezone=True), default=lambda: datetime.now(UTC)
+     )
++
++
++class CompanySkillAuditEvent(Base):
++    __tablename__ = "company_skill_audit_events"
++    __table_args__ = (
++        CheckConstraint(
++            "(action IN ('publish','withdraw') AND upgraded_from_id IS NULL) OR "
++            "(action = 'upgrade' AND upgraded_from_id IS NOT NULL)",
++            name="ck_company_skill_audit_action",
++        ),
++    )
++
++    release_id: Mapped[UUID] = mapped_column(
++        ForeignKey("company_skill_releases.id", ondelete="CASCADE"), primary_key=True
++    )
++    action: Mapped[str] = mapped_column(primary_key=True)
++    upgraded_from_id: Mapped[UUID | None]
++    actor: Mapped[str | None]
++    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+--- a/backend/app/ajazz_workbench/models/roster.py
++++ b/backend/app/ajazz_workbench/models/roster.py
+@@ -54,6 +54,28 @@
+     )
+ 
+ 
++class SkillDepartmentMembership(Base):
++    __tablename__ = "skill_department_memberships"
++    __table_args__ = (
++        ForeignKeyConstraint(
++            ["enterprise_id", "employee_id"],
++            ["employees.enterprise_id", "employees.id"],
++            name="fk_skill_membership_employee",
++            ondelete="CASCADE",
++        ),
++        ForeignKeyConstraint(
++            ["enterprise_id", "department_id"],
++            ["departments.enterprise_id", "departments.id"],
++            name="fk_skill_membership_department",
++            ondelete="CASCADE",
++        ),
++    )
++
++    enterprise_id: Mapped[str] = mapped_column(primary_key=True)
++    employee_id: Mapped[UUID] = mapped_column(primary_key=True)
++    department_id: Mapped[UUID] = mapped_column(primary_key=True)
++
++
+ class EnterpriseIdentity(Base):
+     __tablename__ = "enterprise_identities"
+     __table_args__ = (
+--- a/backend/app/ajazz_workbench/repositories/roster.py
++++ b/backend/app/ajazz_workbench/repositories/roster.py
+@@ -1,11 +1,12 @@
+ from dataclasses import dataclass, replace
+ from uuid import UUID
+ 
+-from sqlalchemy import func, insert, select, update
++from sqlalchemy import delete, func, insert, select, union, update
+ from sqlalchemy.dialects.postgresql import insert as pg_insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from ajazz_workbench.models import Department, Employee, EmploymentStatus, EnterpriseIdentity
++from ajazz_workbench.models.roster import SkillDepartmentMembership
+ 
+ 
+ @dataclass(frozen=True)
+@@ -17,6 +18,64 @@
+     department_name: str
+     verified: bool = False
+     auth_generation: int = 0
++
++
++def verified_dingtalk_employee():
++    return (
++        select(EnterpriseIdentity.employee_id)
++        .where(
++            EnterpriseIdentity.enterprise_id == Employee.enterprise_id,
++            EnterpriseIdentity.employee_id == Employee.id,
++            EnterpriseIdentity.provider == "dingtalk",
++            EnterpriseIdentity.verified_at.is_not(None),
++        )
++        .exists()
++    )
++
++
++def skill_department_memberships(enterprise: str, employee_id: UUID | None = None):
++    primary = select(Employee.id.label("employee_id"), Employee.department_id).where(
++        Employee.enterprise_id == enterprise
++    )
++    supplemental = select(
++        SkillDepartmentMembership.employee_id, SkillDepartmentMembership.department_id
++    ).where(SkillDepartmentMembership.enterprise_id == enterprise)
++    if employee_id is not None:
++        primary = primary.where(Employee.id == employee_id)
++        supplemental = supplemental.where(SkillDepartmentMembership.employee_id == employee_id)
++    return union(primary, supplemental).subquery()
++
++
++def supplemental_skill_departments(enterprise: str, employee_id: UUID):
++    return select(SkillDepartmentMembership.department_id).where(
++        SkillDepartmentMembership.enterprise_id == enterprise,
++        SkillDepartmentMembership.employee_id == employee_id,
++    )
++
++
++async def replace_skill_departments(
++    db: AsyncSession, employee: Employee, department_ids: set[UUID]
++) -> None:
++    # The roster writer holds the employee row lock through commit.
++    existing = set(
++        await db.scalars(supplemental_skill_departments(employee.enterprise_id, employee.id))
++    )
++    if removed := existing - department_ids:
++        await db.execute(
++            delete(SkillDepartmentMembership).where(
++                SkillDepartmentMembership.enterprise_id == employee.enterprise_id,
++                SkillDepartmentMembership.employee_id == employee.id,
++                SkillDepartmentMembership.department_id.in_(removed),
++            )
++        )
++    db.add_all(
++        SkillDepartmentMembership(
++            enterprise_id=employee.enterprise_id,
++            employee_id=employee.id,
++            department_id=id,
++        )
++        for id in department_ids - existing
++    )
+ 
+ 
+ def _lookup(provider: str, enterprise_id: str, stable_user_id: str):
+--- /dev/null
++++ b/backend/migrations/versions/0006_company_skill_audience.py
+@@ -0,0 +1,70 @@
++"""Add company skill audiences, supplemental memberships and release audit history."""
++
++import sqlalchemy as sa
++from alembic import op
++
++revision = "0006_company_skill_audience"
++down_revision = "0005_merge_auth_and_skills"
++branch_labels = None
++depends_on = None
++
++
++def upgrade():
++    op.add_column(
++        "company_skill_releases",
++        sa.Column("scope", sa.String(), nullable=False, server_default="departments"),
++    )
++    op.create_check_constraint(
++        "ck_company_skill_scope",
++        "company_skill_releases",
++        "scope = 'departments' OR (scope = 'enterprise' AND CAST(department_ids AS TEXT) = '[]')",
++    )
++    op.create_table(
++        "skill_department_memberships",
++        sa.Column("enterprise_id", sa.String(), primary_key=True),
++        sa.Column("employee_id", sa.Uuid(), primary_key=True),
++        sa.Column("department_id", sa.Uuid(), primary_key=True),
++        sa.ForeignKeyConstraint(
++            ["enterprise_id", "employee_id"],
++            ["employees.enterprise_id", "employees.id"],
++            name="fk_skill_membership_employee",
++            ondelete="CASCADE",
++        ),
++        sa.ForeignKeyConstraint(
++            ["enterprise_id", "department_id"],
++            ["departments.enterprise_id", "departments.id"],
++            name="fk_skill_membership_department",
++            ondelete="CASCADE",
++        ),
++    )
++    op.create_table(
++        "company_skill_audit_events",
++        sa.Column(
++            "release_id",
++            sa.Uuid(),
++            sa.ForeignKey("company_skill_releases.id", ondelete="CASCADE"),
++            primary_key=True,
++        ),
++        sa.Column("action", sa.String(), primary_key=True),
++        sa.Column("upgraded_from_id", sa.Uuid()),
++        sa.Column("actor", sa.String()),
++        sa.Column("occurred_at", sa.DateTime(timezone=True)),
++        sa.CheckConstraint(
++            "(action IN ('publish','withdraw') AND upgraded_from_id IS NULL) OR "
++            "(action = 'upgrade' AND upgraded_from_id IS NOT NULL)",
++            name="ck_company_skill_audit_action",
++        ),
++    )
++    op.execute("""
++        INSERT INTO company_skill_audit_events (release_id, action, occurred_at)
++        SELECT id, 'publish', published_at FROM company_skill_releases
++        UNION ALL
++        SELECT id, 'withdraw', NULL FROM company_skill_releases WHERE status = 'withdrawn'
++    """)
++
++
++def downgrade():
++    op.drop_table("company_skill_audit_events")
++    op.drop_table("skill_department_memberships")
++    op.drop_constraint("ck_company_skill_scope", "company_skill_releases", type_="check")
++    op.drop_column("company_skill_releases", "scope")
+--- /dev/null
++++ b/backend/tests/test_company_skill_migration.py
+@@ -0,0 +1,84 @@
++"""Verify the audience and audit migration with legacy releases already present."""
++
++import os
++from pathlib import Path
++from uuid import uuid4
++
++import pytest
++from alembic.config import Config
++from alembic.migration import MigrationContext
++from alembic.operations import Operations
++from alembic.script import ScriptDirectory
++from sqlalchemy import text
++from sqlalchemy.engine import make_url
++from sqlalchemy.ext.asyncio import create_async_engine
++
++
++async def test_legacy_skill_releases_retain_audience_bytes_and_verification_metadata():
++    url = os.getenv("CAPS_TEST_DATABASE_URL")
++    if not url:
++        pytest.skip("Requires a disposable local PostgreSQL database")
++    assert make_url(url).host in {"localhost", "127.0.0.1", "::1"}
++    config = Config()
++    config.set_main_option(
++        "script_location", str(Path(__file__).resolve().parents[1] / "migrations")
++    )
++    revisions = ScriptDirectory.from_config(config)
++    published, withdrawn = uuid4(), uuid4()
++
++    def check(conn):
++        schema = f"skill_migration_fixture_{uuid4().hex}"
++        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
++        conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
++        with Operations.context(MigrationContext.configure(conn)):
++            for revision in reversed(
++                list(revisions.walk_revisions(head="0005_merge_auth_and_skills"))
++            ):
++                revision.module.upgrade()
++            conn.execute(
++                text("""
++                INSERT INTO company_skill_releases
++                    (id, enterprise_id, skill_name, description, version, department_ids, status,
++                     sha256, signature, signing_key_id, public_key, size_bytes, content, published_at)
++                VALUES
++                    (:published, 'fixture', 'fixture-skill', 'Fixture', '1',
++                     '["5dfc3f50-51df-4518-8ddc-d8f915cc97e7"]', 'published',
++                     'fixture-hash', 'fixture-signature', 'fixture-id', 'fixture-key', 7,
++                     'fixture', '2025-01-01 UTC'),
++                    (:withdrawn, 'fixture', 'fixture-skill', 'Fixture', '2', '[]', 'withdrawn',
++                     'fixture-hash', 'fixture-signature', 'fixture-id', 'fixture-key', 7,
++                     'fixture', '2025-01-01 UTC')
++            """),
++                {"published": published, "withdrawn": withdrawn},
++            )
++            descriptor = text("""
++                SELECT id, department_ids, status, version, sha256, signature, public_key, content
++                FROM company_skill_releases ORDER BY version
++            """)
++            before = conn.execute(descriptor).all()
++            revisions.get_revision("0006_company_skill_audience").module.upgrade()
++            assert conn.execute(descriptor).all() == before
++            assert conn.execute(
++                text("SELECT scope FROM company_skill_releases")
++            ).scalars().all() == [
++                "departments",
++                "departments",
++            ]
++            records = conn.execute(
++                text("""
++                SELECT release_id, action, actor, occurred_at IS NOT NULL AS known_time
++                FROM company_skill_audit_events
++            """)
++            ).all()
++            assert set(records) == {
++                (published, "publish", None, True),
++                (withdrawn, "publish", None, True),
++                (withdrawn, "withdraw", None, False),
++            }
++
++    engine = create_async_engine(url)
++    try:
++        async with engine.connect() as conn:
++            await conn.run_sync(check)
++    finally:
++        await engine.dispose()
+--- a/backend/tests/test_company_skill_routes.py
++++ b/backend/tests/test_company_skill_routes.py
+@@ -1,5 +1,6 @@
+ """HTTP seams on a dedicated migrated PostgreSQL fixture, no shared services."""
+ 
++import asyncio
+ import base64
+ import hashlib
+ import os
+@@ -9,14 +10,351 @@
+ import httpx
+ import pytest
+ from ajazz_workbench.api.routes.admin_auth import AdminPolicy, AdminSession, current_admin
+-from ajazz_workbench.api.routes.workbench_auth import current_employee
++from ajazz_workbench.api.routes.workbench_auth import current_employee, get_provider
+ from ajazz_workbench.config import Settings, get_settings
+ from ajazz_workbench.db import get_db_session
++from ajazz_workbench.dingtalk import VerifiedEmployee
+ from ajazz_workbench.main import api
+-from ajazz_workbench.models import CompanySkillRelease, Department, EmploymentStatus
+-from ajazz_workbench.repositories.roster import RosterEntry
++from ajazz_workbench.models import (
++    CompanySkillRelease,
++    Department,
++    Employee,
++    EmploymentStatus,
++    EnterpriseIdentity,
++)
++from ajazz_workbench.repositories.roster import RosterEntry, ensure_employee
++from sqlalchemy import delete, text
+ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
++from test_admin import ORIGIN, client, login
++from test_admin import deployment as roster_admin_fixture
++from test_auth_local_services import browser, scan
+ from test_company_skills import package
++
++admin_deployment = roster_admin_fixture
++
++
++@pytest.fixture
++async def managed_deployment(admin_deployment):
++    cfg, _, sessions = admin_deployment
++    yield admin_deployment
++    async with sessions.begin() as db:
++        await db.execute(
++            delete(CompanySkillRelease).where(
++                CompanySkillRelease.enterprise_id == cfg.dingtalk_corp_id
++            )
++        )
++
++
++async def test_live_memberships_keep_catalog_and_download_in_sync(
++    managed_deployment,
++    skill_key,
++    monkeypatch,
++):
++    cfg, foreign_corp, sessions = managed_deployment
++    corp = cfg.dingtalk_corp_id
++    async with sessions.begin() as db:
++        first = Department(enterprise_id=corp, external_id="first", name="First")
++        second = Department(enterprise_id=corp, external_id="second", name="Second")
++        third = Department(enterprise_id=corp, external_id="third", name="Third")
++        foreign = Department(enterprise_id=foreign_corp, external_id="first", name="Foreign")
++        db.add_all([first, second, third, foreign])
++        await db.flush()
++        first_id, second_id, third_id, foreign_id = map(
++            str, (first.id, second.id, third.id, foreign.id)
++        )
++
++    class OfflineProvider:
++        def authorization_url(self, state):
++            return f"https://provider.invalid/?state={state}"
++
++        async def employee_identity(self, code):
++            return VerifiedEmployee(corp, code, "Synthetic employee")
++
++    monkeypatch.setitem(api.dependency_overrides, get_provider, OfflineProvider)
++    async with client() as admin, browser() as employee:
++        headers = await admin_headers(admin)
++        users = {}
++        for subject, primary in (("member", first_id), ("outside", third_id)):
++            created = await admin.post(
++                "employees",
++                json={
++                    "stable_user_id": subject,
++                    "name": "Synthetic employee",
++                    "department_id": primary,
++                },
++                headers=headers,
++            )
++            assert created.status_code == 201
++            exchange = await employee.post("auth/exchange", json=await scan(employee, subject))
++            assert exchange.status_code == 200, exchange.text
++            users[subject] = (
++                created.json()["id"],
++                {"Authorization": "Bearer " + exchange.json()["access_token"]},
++            )
++        member, bearer = users["member"]
++        patch = {"supplemental_skill_department_ids": [first_id, second_id, second_id]}
++        response = await admin.patch(f"employees/{member}", json=patch, headers=headers)
++        assert response.status_code == 200, response.text
++        response = await admin.patch(
++            f"employees/{member}",
++            json={
++                "department_id": third_id,
++                "supplemental_skill_department_ids": [foreign_id],
++            },
++            headers=headers,
++        )
++        assert response.status_code == 404
++        scope = {"department_ids": [second_id, first_id, second_id]}
++        coverage = (await admin.post("skills/preview", json=scope, headers=headers)).json()
++        assert coverage["employee_count"] == 1
++        assert [department["employee_count"] for department in coverage["departments"]] == [1, 1]
++        for audience, version in ((scope, "1"), ({"department_ids": [second_id]}, "2")):
++            publication = await admin.post(
++                "skills",
++                json=audience
++                | {
++                    "version": version,
++                    "package_base64": base64.b64encode(package()).decode(),
++                },
++                headers=headers,
++            )
++            assert publication.status_code == 201, publication.text
++            if version == "1":
++                first_release = publication.json()
++            else:
++                second_release = publication.json()
++        catalog = await employee.get("skills", headers=bearer)
++        assert sorted(item["id"] for item in catalog.json()["items"]) == sorted(
++            [
++                first_release["id"],
++                second_release["id"],
++            ]
++        )
++        download = employee.base_url.copy_with(path=second_release["download_url"])
++        downloaded = await employee.get(download, headers=bearer)
++        assert downloaded.status_code == 200
++        assert hashlib.sha256(downloaded.content).hexdigest() == second_release["sha256"]
++        nonmember = users["outside"][1]
++        assert (await employee.get("skills", headers=nonmember)).json() == {"items": []}
++        assert (await employee.get(download, headers=nonmember)).status_code == 404
++        transferred = await admin.patch(
++            f"employees/{member}",
++            json={
++                "department_id": third_id,
++                "supplemental_skill_department_ids": [],
++            },
++            headers=headers,
++        )
++        assert transferred.status_code == 200
++        assert (await employee.get("skills", headers=bearer)).json() == {"items": []}
++        assert (await employee.get(download, headers=bearer)).status_code == 404
++        assert (await employee.get(download)).status_code == 401
++        suspended = await admin.patch(
++            f"employees/{member}", json={"status": "suspended"}, headers=headers
++        )
++        assert suspended.status_code == 200
++        assert (await employee.get("skills", headers=bearer)).status_code == 403
++
++
++async def test_upgrade_creates_one_new_signed_version_with_lineage(managed_deployment, skill_key):
++    async with client() as http:
++        headers = await admin_headers(http)
++        body = {
++            "scope": "enterprise",
++            "version": "1",
++            "package_base64": base64.b64encode(package()).decode(),
++        }
++        original = await http.post("skills", json=body, headers=headers)
++        assert original.status_code == 201
++        original = original.json()
++        upgrade = f"skills/{original['id']}/upgrade"
++        new_version = body | {"version": "2"}
++        attempts = await asyncio.gather(
++            *(http.post(upgrade, json=new_version, headers=headers) for _ in range(2))
++        )
++        assert sorted(result.status_code for result in attempts) == [201, 409]
++        (updated,) = (result.json() for result in attempts if result.status_code == 201)
++        assert updated["id"] != original["id"] and updated["signature"] != original["signature"]
++        assert (await http.get("skills")).json()["items"] == [updated, original]
++        history = await http.get("skills/audit", params={"release_id": updated["id"]})
++        (event,) = history.json()["items"]
++        assert (event["action"], event["upgraded_from_id"]) == ("upgrade", original["id"])
++        invalid = await http.post(f"skills/{uuid4()}/upgrade", json=new_version, headers=headers)
++        assert invalid.status_code == 404
++        different_skill = package(
++            {"SKILL.md": "---\nname: another-skill\ndescription: Example\n---\nBody"}
++        )
++        changed_name = await http.post(
++            upgrade,
++            headers=headers,
++            json=new_version
++            | {
++                "version": "3",
++                "package_base64": base64.b64encode(different_skill).decode(),
++            },
++        )
++        assert changed_name.status_code == 422
++        assert changed_name.json() == {"error": {"code": "skill_name_mismatch"}}
++
++
++async def test_audit_failure_rolls_back_publication_for_retry(managed_deployment, skill_key):
++    _, _, sessions = managed_deployment
++    async with client() as http:
++        headers = await admin_headers(http)
++        body = {
++            "scope": "enterprise",
++            "version": "1",
++            "package_base64": base64.b64encode(package()).decode(),
++        }
++        async with sessions.begin() as db:
++            await db.execute(
++                text("""
++                ALTER TABLE company_skill_audit_events ADD CONSTRAINT fixture_reject_audit
++                CHECK (actor IS NULL) NOT VALID
++            """)
++            )
++        try:
++            failed = await http.post("skills", json=body, headers=headers)
++            assert failed.status_code == 503
++            assert (await http.get("skills")).json() == {"items": []}
++            assert (await http.get("skills/audit")).json() == {"items": []}
++        finally:
++            async with sessions.begin() as db:
++                await db.execute(
++                    text("""
++                    ALTER TABLE company_skill_audit_events DROP CONSTRAINT fixture_reject_audit
++                """)
++                )
++        assert (await http.post("skills", json=body, headers=headers)).status_code == 201
++
++
++@pytest.mark.parametrize("action", ["publish", "withdraw"])
++async def test_audit_storage_failure_restores_session_and_release(deployment, skill_key, action):
++    http, existing, _, _, db, _ = deployment
++    release_id = existing.id
++    await db.commit()
++    # This disposable database deliberately rejects new events, just as an
++    # unavailable audit store would. Keep the request's session for the readback.
++    await db.execute(text("ALTER TABLE company_skill_audit_events ADD CONSTRAINT fixture_no_event CHECK (actor IS NULL) NOT VALID"))
++    await db.commit()
++    headers = {"Origin": "https://admin.invalid", "X-CSRF-Token": "a" * 43}
++    try:
++        if action == "publish":
++            body = {"scope": "enterprise", "version": "retry-test", "package_base64": base64.b64encode(package()).decode()}
++            result = await http.post("/api/admin/skills", json=body, headers=headers)
++        else:
++            result = await http.post(f"/api/admin/skills/{release_id}/withdraw", headers=headers)
++        assert result.status_code == 503
++        catalog = await http.get("/api/admin/skills")
++        assert catalog.status_code == 200
++        assert [(item["id"], item["status"]) for item in catalog.json()["items"]] == [(str(release_id), "published")]
++    finally:
++        await db.rollback()
++        await db.execute(text("ALTER TABLE company_skill_audit_events DROP CONSTRAINT fixture_no_event"))
++        await db.commit()
++
++
++async def test_audit_records_successful_release_changes_once(managed_deployment, skill_key):
++    async with client() as http:
++        body = {
++            "scope": "enterprise",
++            "version": "1",
++            "package_base64": base64.b64encode(package()).decode(),
++        }
++        assert (await http.get("skills/audit")).status_code == 401
++        headers = await admin_headers(http)
++        release = await http.post("skills", json=body, headers=headers)
++        assert release.status_code == 201
++        release_id = release.json()["id"]
++        withdrawals = await asyncio.gather(
++            *(http.post(f"skills/{release_id}/withdraw", headers=headers) for _ in range(2))
++        )
++        assert [response.status_code for response in withdrawals] == [200, 200]
++        assert (await http.post("skills", json=body, headers=headers)).status_code == 409
++        history = await http.get("skills/audit", params={"release_id": release_id})
++        assert history.status_code == 200
++        records = history.json()["items"]
++        assert [(r["action"], r["release_id"], r["version"]) for r in records] == [
++            ("withdraw", release_id, "1"),
++            ("publish", release_id, "1"),
++        ]
++        assert records[0]["actor"] == records[1]["actor"]
++        assert all(record["actor"] and record["occurred_at"] for record in records)
++        assert all(record["scope"] == "enterprise" for record in records)
++        assert (await http.get("skills/audit", params={"release_id": str(uuid4())})).json() == {
++            "items": []
++        }
++
++
++async def admin_headers(http):
++    authenticated = await login(http)
++    assert authenticated.status_code == 200
++    return {"Origin": ORIGIN, "X-CSRF-Token": authenticated.json()["csrf_token"]}
++
++
++async def test_preview_counts_distinct_verified_active_employees(admin_deployment):
++    cfg, other_corp, sessions = admin_deployment
++    corp = cfg.dingtalk_corp_id
++    async with sessions.begin() as db:
++        first = Department(enterprise_id=corp, external_id="first", name="First")
++        second = Department(enterprise_id=corp, external_id="second", name="Second")
++        foreign = Department(enterprise_id=other_corp, external_id="first", name="Foreign")
++        db.add_all([first, second, foreign])
++        await db.flush()
++        for name, department, verified in (
++            ("active", first, True),
++            ("pending", first, False),
++            ("suspended", second, True),
++            ("foreign", foreign, True),
++        ):
++            entry, _ = await ensure_employee(
++                db,
++                enterprise_id=department.enterprise_id,
++                stable_user_id=name,
++                name=name,
++                department_id=department.id,
++                verified=verified,
++            )
++            if name == "suspended":
++                (await db.get(Employee, entry.employee_id)).status = EmploymentStatus.SUSPENDED
++            if name == "active":
++                db.add(
++                    EnterpriseIdentity(
++                        enterprise_id=corp,
++                        employee_id=entry.employee_id,
++                        provider="dingtalk",
++                        stable_user_id="alias",
++                        verified_at=datetime.now(UTC),
++                    )
++                )
++    async with client() as http:
++        path = "skills/preview"
++        assert (await http.post(path, json={"scope": "enterprise"})).status_code == 401
++        headers = await admin_headers(http)
++        assert (await http.post(path, json={"scope": "enterprise"})).status_code == 403
++        response = await http.post(
++            path, json={"department_ids": [str(foreign.id)]}, headers=headers
++        )
++        assert response.status_code == 404
++        response = await http.post(path, json={"scope": "enterprise"}, headers=headers)
++        assert response.status_code == 200, response.text
++        assert response.json() == {
++            "scope": "enterprise",
++            "employee_count": 1,
++            "departments": [
++                {"id": str(first.id), "name": "First", "employee_count": 1},
++                {"id": str(second.id), "name": "Second", "employee_count": 0},
++            ],
++        }
++        response = await http.post(
++            path, json={"department_ids": [str(second.id)] * 2}, headers=headers
++        )
++        assert response.json() == {
++            "scope": "departments",
++            "employee_count": 0,
++            "departments": [{"id": str(second.id), "name": "Second", "employee_count": 0}],
++        }
++        assert (await http.get("skills")).json() == {"items": []}
+ 
+ 
+ @pytest.fixture
+@@ -62,6 +400,16 @@
+             "a" * 43,
+         )
+         employee = RosterEntry(uuid4(), "员工", EmploymentStatus.ACTIVE, dept.id, dept.name, True)
++        db.add(
++            Employee(
++                id=employee.employee_id,
++                enterprise_id=enterprise,
++                department_id=dept.id,
++                name=employee.employee_name,
++                status=employee.status,
++            )
++        )
++        await db.flush()
+         monkeypatch.setitem(api.dependency_overrides, get_db_session, session)
+         monkeypatch.setitem(
+             api.dependency_overrides,
+@@ -75,12 +423,11 @@
+             transport=httpx.ASGITransport(app=api), base_url="https://admin.invalid"
+         ) as http:
+             yield http, row, employee, other, db, monkeypatch
+-        from sqlalchemy import delete
+-
+         await db.rollback()
+         await db.execute(
+             delete(CompanySkillRelease).where(CompanySkillRelease.enterprise_id == enterprise)
+         )
++        await db.execute(delete(Employee).where(Employee.enterprise_id == enterprise))
+         await db.execute(delete(Department).where(Department.enterprise_id == enterprise))
+         await db.commit()
+     await engine.dispose()
+@@ -89,16 +436,14 @@
+ async def test_authorized_employee_downloads_native_package_and_departments_are_rechecked(
+     deployment,
+ ):
+-    http, row, employee, other, _db, monkeypatch = deployment
++    http, row, employee, other, db, _ = deployment
+     catalog = await http.get("/api/workbench/skills")
+     assert catalog.status_code == 200
+     assert [item["id"] for item in catalog.json()["items"]] == [str(row.id)]
+     result = await http.get(f"/api/workbench/skills/{row.id}/download")
+     assert result.status_code == 200 and result.content == row.content
+-    transferred = RosterEntry(
+-        employee.employee_id, employee.employee_name, employee.status, other.id, other.name, True
+-    )
+-    monkeypatch.setitem(api.dependency_overrides, current_employee, lambda: transferred)
++    (await db.get(Employee, employee.employee_id)).department_id = other.id
++    await db.flush()
+     assert (await http.get("/api/workbench/skills")).json() == {"items": []}
+     assert (await http.get(f"/api/workbench/skills/{row.id}/download")).status_code == 404
+ 
+@@ -157,7 +502,8 @@
+     ).status_code == 200
+ 
+ 
+-async def test_publish_signs_native_package_and_version_cannot_be_replaced(deployment, monkeypatch):
++@pytest.fixture
++def skill_key(monkeypatch):
+     crypto = pytest.importorskip(
+         "cryptography.hazmat.primitives.asymmetric.ed25519",
+         reason="cryptography installation not authorized in worker environment",
+@@ -171,6 +517,51 @@
+             key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+         ).decode(),
+     )
++    return key
++
++
++async def test_enterprise_release_uses_legacy_signature_and_reaches_other_departments(
++    deployment, skill_key
++):
++    import json
++
++    http, row, employee, other, db, _ = deployment
++    body = {
++        "scope": "enterprise",
++        "version": "2.0.0",
++        "package_base64": base64.b64encode(package()).decode(),
++    }
++    headers = {"Origin": "https://admin.invalid", "X-CSRF-Token": "a" * 43}
++    response = await http.post("/api/admin/skills", json=body, headers=headers)
++    assert response.status_code == 201, response.text
++    result = response.json()
++    assert result["scope"] == "enterprise"
++    assert result["department_ids"] == []
++    descriptor = {
++        k: result[k]
++        for k in (
++            "department_ids",
++            "enterprise_id",
++            "id",
++            "sha256",
++            "size_bytes",
++            "skill_name",
++            "version",
++        )
++    }
++    skill_key.public_key().verify(
++        base64.b64decode(result["signature"]),
++        json.dumps(descriptor, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(),
++    )
++    (await db.get(Employee, employee.employee_id)).department_id = other.id
++    await db.flush()
++    visible = (await http.get("/api/workbench/skills")).json()["items"]
++    assert [item["id"] for item in visible] == [result["id"]]
++    assert (await http.get(result["download_url"])).content == row.content
++
++
++async def test_publish_signs_native_package_and_version_cannot_be_replaced(deployment, skill_key):
++    key = skill_key
+     http, row, *_ = deployment
+     body = {
+         "version": "2.0.0",
+--- a/backend/tests/test_deployment_config.py
++++ b/backend/tests/test_deployment_config.py
+@@ -12,17 +12,18 @@
+ 
+ 
+ @pytest.mark.skipif(shutil.which("docker") is None, reason="Requires Docker Compose CLI, not a daemon")
+-def test_compose_passes_admin_configuration_only_to_api(tmp_path):
++def test_compose_passes_admin_and_skill_configuration_only_to_api(tmp_path):
+     empty_env = tmp_path / "empty.env"
+     empty_env.write_text("")
+-    admin = {
++    api_only = {
+         "ADMIN_ENTERPRISE_ID": "fixture-corporation",
+         "ADMIN_ORIGIN": "https://admin.example.invalid",
+         "ADMIN_SUPERUSER_USERNAME": "fixture-administrator",
+         "ADMIN_SUPERUSER_PASSWORD_HASH": "scrypt$fixture$literal-dollar-signs",
+     }
+     environment = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
+-    environment.update(admin)
++    api_only["AJAZZ_COMPANY_SKILL_SIGNING_KEY"] = "synthetic-signing-config"
++    environment.update(api_only)
+     environment.update(
+         DINGTALK_APP_KEY="fixture-app",
+         DINGTALK_APP_SECRET="fixture-secret",
+@@ -45,7 +46,7 @@
+     # `config` emits a reusable Compose document, escaping literal `$` as `$$`.
+     # Container inspection confirms the runtime receives the original dollars.
+     assert {name: value.replace("$$", "$") if isinstance(value := api_env.get(name), str) else value
+-            for name in admin} == admin
++            for name in api_only} == api_only
+     for name, service in services.items():
+         if name != "api":
+-            assert not set(admin).intersection(service.get("environment", {}))
++            assert not set(api_only).intersection(service.get("environment", {}))
+--- a/deploy/docker-compose.yml
++++ b/deploy/docker-compose.yml
+@@ -21,6 +21,8 @@
+       ADMIN_ORIGIN:
+       ADMIN_SUPERUSER_USERNAME:
+       ADMIN_SUPERUSER_PASSWORD_HASH:
++      # Optional operator-supplied Ed25519 seed for company Skill publishing.
++      AJAZZ_COMPANY_SKILL_SIGNING_KEY:
+     ports:
+       - "8000:8000"
+     volumes:

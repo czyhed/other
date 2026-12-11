@@ -1,0 +1,17 @@
+{
+  "operating_system": "Windows 11 ARM64 VM",
+  "python_pe_machine": "AMD64",
+  "python_version": "3.14.9",
+  "mcp_version": "2.3.0",
+  "base_sha256": "b500838814a4d7fa5cf1d0aa591b8f0d5fd235fbc4766cfe6b8a3f1b3642fd6c",
+  "component_sha256": "6361154fe6ed7a38d85d5e78cab40b6e7f610feee3ea6287c8fd2307e9efdefc",
+  "component_bytes": 1082390,
+  "uncompressed_member_bytes": 3756161,
+  "install_source": "local component repository with QA catalog pin",
+  "verified_installed_members": 392,
+  "warm_reuse_after_removing_source": true,
+  "stdio_fixture": {"discovered_tools": 1, "cartons": 3, "units_per_carton": 7, "returned_units": 21},
+  "exit_code": 0,
+  "scratch_removed": true,
+  "scope": "SDK and component restore only; employee catalog, OAuth, robot, conversation and native x64 acceptance remain pending."
+}

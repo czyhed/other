@@ -1,0 +1,30 @@
+.roster-details {
+  box-sizing: border-box;
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  color: var(--admin-ink);
+}
+
+.roster-details::backdrop {
+  background: #25282155;
+}
+
+.roster-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin-block: 20px;
+}
+
+.roster-details dt {
+  color: var(--admin-muted);
+}
+
+.roster-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.roster-detail-links a {
+  text-decoration: none;
+}

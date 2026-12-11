@@ -1,0 +1,30 @@
+.usage-report {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.usage-report > * { min-width: 0; }
+.usage-pages { color: var(--admin-muted); font-size: 14px; }
+.usage-report .quiet-admin-button { text-decoration: none; }
+
+.usage-coverage {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--admin-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.usage-coverage p { margin: 0; }
+.usage-report .table-action { display: inline-flex; align-items: center; }
+
+.usage-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+

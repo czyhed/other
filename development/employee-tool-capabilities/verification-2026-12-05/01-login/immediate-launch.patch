@@ -1,0 +1,240 @@
+--- a/enterprise-workbench/desktop/session.cjs
++++ b/enterprise-workbench/desktop/session.cjs
+@@ -57,9 +57,7 @@
+     const state = {ctl, abort};
+     this.#active = state;
+     state.starting = (async () => {
+-      await ctl.login(abort.signal);
+-      abort.signal.throwIfAborted();
+-      const envelope = await ctl.verifiedLaunch();
++      const envelope = await ctl.loginAndLaunch(abort.signal);
+       abort.signal.throwIfAborted();
+       const workspace = envelope.profile.workspace_id;
+       if (this.#workspace && this.#workspace !== workspace) throw new UserError('请使用原员工账号扫码以继续编辑当前草稿。');
+--- /dev/null
++++ b/enterprise-workbench/desktop/test/immediate-launch.test.cjs
+@@ -0,0 +1,152 @@
++const {test} = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const os = require('node:os');
++const path = require('node:path');
++const {createServer} = require('node:http');
++const {once} = require('node:events');
++const {DesktopSession} = require('../session.cjs');
++const {Workbench} = require('../workbench.cjs');
++const {prepareEmployee} = require('../windows.cjs');
++
++const workspace = '00000000-0000-4000-8000-000000000001';
++const other = '00000000-0000-4000-8000-000000000002';
++const exchange = '/api/workbench/auth/exchange';
++const me = '/api/workbench/me';
++const grant = '/model/v1/session';
++const logout = '/api/workbench/auth/logout';
++
++async function fixture(t) {
++  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'login-launch-'));
++  const marker = path.join(root,'locked');
++  const profile = {workspace_id:workspace,name:'Synthetic',skills:[]};
++  const model = {workspace_id:workspace,model:'fixture',models:['fixture'],access_token:'M'.repeat(43),expires_in:1800};
++  const calls = [];
++  const state = {profile,model,granted:true};
++  const api = createServer(async (req,res) => {
++    calls.push(req.url);
++    const reply = value => res.end(JSON.stringify(value));
++    if (req.url === exchange) return reply({access_token:'synthetic',expires_in:1800});
++    if (req.headers.authorization !== 'Bearer synthetic') return res.writeHead(401).end();
++    if (req.url === me) { await state.onProfile?.(); return reply(profile); }
++    if (req.url === grant) {
++      await state.onGrant?.();
++      if (!state.granted) return res.writeHead(403).end();
++      return reply(model);
++    }
++    if (req.url === logout) return res.writeHead(204).end();
++    res.writeHead(404).end();
++  });
++  api.listen(0,'127.0.0.1'); await once(api,'listening');
++  const origin = 'http://127.0.0.1:'+api.address().port;
++  const ctl = new Workbench({origin,deployment:true,marker,openBrowser:async url => {
++    const query = new URL(url).searchParams;
++    const callback = new URL(query.get('redirect_uri'));
++    callback.search = new URLSearchParams({state:query.get('state'),code:'fixture'});
++    await fetch(callback);
++  }});
++  const session = new DesktopSession({createWorkbench:()=>ctl, onExpired:()=>{}, startGateway:async envelope => {
++    const boot = prepareEmployee(root,envelope,origin,envelope.profile.workspace_id);
++    assert.equal(boot.gatewayEnv.WORKBENCH_INFERENCE_KEY,model.access_token);
++    return async () => {};
++  }});
++  t.after(async () => {
++    await session.close();
++    api.close(); api.closeAllConnections();
++    fs.rmSync(root,{recursive:true,force:true});
++  });
++  const workspaces = path.join(root,'workspaces');
++  return {ctl,session,calls,state,marker,workspaces,workspaceCreated:()=>fs.existsSync(workspaces)};
++}
++
++test('immediate desktop start prepares the verified workspace with one profile and one model grant', async t => {
++  const f = await fixture(t);
++  await f.session.start();
++  assert.equal(f.workspaceCreated(),true);
++  assert.deepEqual([...f.calls],[exchange,me,grant]);
++});
++
++test('sign-in alone does not issue a grant and deferred launch checks the employee again', async t => {
++  const f = await fixture(t);
++  await f.ctl.login();
++  assert.deepEqual(f.calls,[exchange,me]);
++  f.state.profile.workspace_id = other;
++  await assert.rejects(f.ctl.verifiedLaunch(),/身份/);
++  assert.deepEqual(f.calls,[exchange,me,me,logout]);
++  assert.equal(f.ctl.status().workspaceId,'');
++});
++
++test('closing during identity verification revokes the session before grant or workspace creation', async t => {
++  const f = await fixture(t);
++  const pending = Promise.withResolvers(), resume = Promise.withResolvers();
++  f.state.onProfile = () => {pending.resolve(); return resume.promise;};
++  const start = f.session.start();
++  await pending.promise;
++  const close = f.session.close();
++  resume.resolve();
++  await assert.rejects(start,{name:'AbortError'});
++  await close;
++  assert.deepEqual(f.calls,[exchange,me,logout]);
++  assert.equal(f.workspaceCreated(),false);
++});
++
++test('closing during a model request releases the grant without starting the workspace', async t => {
++  const f = await fixture(t);
++  const pending = Promise.withResolvers(), resume = Promise.withResolvers();
++  f.state.onGrant = () => { pending.resolve(); return resume.promise; };
++  const start = f.session.start();
++  await pending.promise;
++  const close = f.session.close();
++  resume.resolve();
++  await assert.rejects(start,{name:'AbortError'});
++  await close;
++  assert.equal(f.workspaceCreated(),false);
++  assert.equal(f.calls.at(-1),logout);
++});
++
++test('a failed workspace preparation releases the login and can retry with a new session', async t => {
++  const f = await fixture(t);
++  fs.writeFileSync(f.workspaces,'');
++  await assert.rejects(f.session.start(),/工作区/);
++  assert.equal(f.calls.at(-1),logout);
++  fs.unlinkSync(f.workspaces);
++  await f.session.start();
++  assert.equal(fs.statSync(f.workspaces).isDirectory(),true);
++  assert.equal(f.calls.filter(route=>route===exchange).length,2);
++  assert.equal(f.calls.filter(route=>route===grant).length,2);
++});
++
++for (const stage of ['profile','grant']) test(`employee expiry during ${stage} prevents workspace creation`, async t => {
++  const f = await fixture(t);
++  let now = Date.now(); t.mock.method(Date,'now',()=>now);
++  f.state[stage === 'profile' ? 'onProfile' : 'onGrant'] = () => {now += 1_800_001;};
++  await assert.rejects(f.session.start(),/身份|到期/);
++  if (stage === 'profile') assert.equal(f.calls.includes(grant),false);
++  assert.equal(f.calls.at(-1),logout);
++  assert.equal(f.workspaceCreated(),false);
++});
++
++test('a local workspace lock acquired during sign-in prevents grant issuance', async t => {
++  const f = await fixture(t);
++  f.state.onProfile = () => fs.writeFileSync(f.marker,'');
++  await assert.rejects(f.session.start(),/退出/);
++  assert.equal(f.calls.includes(grant),false);
++  assert.equal(f.workspaceCreated(),false);
++  fs.unlinkSync(f.marker);
++  await f.ctl.logout();
++});
++
++for (const reason of ['unverified profile','denied grant','wrong grant workspace']) test(`${reason} permits retry only after a new login`, async t => {
++  const f = await fixture(t);
++  if (reason === 'unverified profile') f.state.profile.name = '';
++  if (reason === 'denied grant') f.state.granted = false;
++  if (reason === 'wrong grant workspace') f.state.model.workspace_id = other;
++  await assert.rejects(f.session.start());
++  assert.equal(f.calls.at(-1),logout);
++  if (reason === 'unverified profile') assert.equal(f.calls.includes(grant),false);
++  assert.equal(f.workspaceCreated(),false);
++  f.state.profile.name = 'Synthetic'; f.state.granted = true; f.state.model.workspace_id = workspace;
++  await f.session.start();
++  assert.equal(f.calls.filter(p=>p === exchange).length,2);
++  assert.equal(f.workspaceCreated(),true);
++});
+--- a/enterprise-workbench/desktop/workbench.cjs
++++ b/enterprise-workbench/desktop/workbench.cjs
+@@ -37,8 +37,11 @@
+       assigned:profile?.skills.map(skill=>skill.name) ?? [], running:Boolean(this.#child),
+       locked:this.#locked(), busy:this.#busy, notice:this.#notice};
+   }
++  #checkUnlocked() {
++    if (this.#locked()) throw new UserError('请先完全退出已打开的 Hermes 工作台，再切换账户。');
++  }
+   async #exclusive(fn) {
+-    if (this.#locked()) throw new UserError('请先完全退出已打开的 Hermes 工作台，再切换账户。');
++    this.#checkUnlocked();
+     if (this.#busy) throw new UserError('操作进行中，请稍候。');
+     this.#busy=true;
+     this.#notice='';
+@@ -48,21 +51,30 @@
+     const data=await request(this.origin,this.prefix+'/me',{token});
+     return readProfile(this.deployment ? {workspace_id:data.workspace_id,display_name:data.name,skills:data.skills ?? []} : data);
+   }
++  async #login(signal) {
++    if (Date.now() < this.expiresAt) throw new UserError('请先退出当前账户。');
++    const body=await browserCode(this.origin,this.openBrowser,120000,this.deployment,signal);
++    const result=await request(this.origin,this.prefix+'/auth/exchange',{method:'POST',body});
++    const token=result?.access_token, expires=Date.now()+result?.expires_in*1000;
++    if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token) || !Number.isSafeInteger(result.expires_in) ||
++        result.expires_in <= 0 || !Number.isSafeInteger(expires)) throw new UserError('登录响应无效，请重新登录。');
++    try {
++      const profile=await this.#profile(token);
++      this.#session={token,expires,profile};
++    } catch (err) {
++      await this.#revoke(token);
++      throw err;
++    }
++  }
+   async login(signal) {
++    return this.#exclusive(() => this.#login(signal));
++  }
++  async loginAndLaunch(signal) {
+     return this.#exclusive(async () => {
+-      if (Date.now() < this.expiresAt) throw new UserError('请先退出当前账户。');
+-      const body=await browserCode(this.origin,this.openBrowser,120000,this.deployment,signal);
+-      const result=await request(this.origin,this.prefix+'/auth/exchange',{method:'POST',body});
+-      const token=result?.access_token, expires=Date.now()+result?.expires_in*1000;
+-      if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token) || !Number.isSafeInteger(result.expires_in) ||
+-          result.expires_in <= 0 || !Number.isSafeInteger(expires)) throw new UserError('登录响应无效，请重新登录。');
+-      try {
+-        const profile=await this.#profile(token);
+-        this.#session={token,expires,profile};
+-      } catch (err) {
+-        await this.#revoke(token);
+-        throw err;
+-      }
++      await this.#login(signal);
++      signal?.throwIfAborted();
++      this.#checkUnlocked();
++      return this.#prepareLaunch(this.#session.profile);
+     });
+   }
+   async #revoke(token) {
+@@ -93,10 +105,10 @@
+   async verifiedLaunch() {
+     return this.#exclusive(() => this.#prepareLaunch());
+   }
+-  async #prepareLaunch() {
++  async #prepareLaunch(loginProfile) {
+       const session=this.#session;
+       if (!session) throw new UserError('请先登录。');
+-      const profile=await this.#profile(session.token);
++      const profile=loginProfile ?? await this.#profile(session.token);
+       if (Date.now() >= session.expires || profile.workspace_id !== session.profile.workspace_id) {
+         this.#session=null;
+         await this.#revoke(session.token);

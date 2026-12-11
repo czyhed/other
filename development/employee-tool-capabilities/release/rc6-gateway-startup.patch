@@ -1,0 +1,86 @@
+diff --git a/hermes_cli/catalog_platforms.py b/hermes_cli/catalog_platforms.py
+index a09e60d326..d79e22dfba 100644
+--- a/hermes_cli/catalog_platforms.py
++++ b/hermes_cli/catalog_platforms.py
+@@ -22,6 +22,8 @@ import logging
+ from pathlib import Path
+ from typing import Callable
+ 
++from hermes_cli.workbench.policy import workbench_policy
++
+ logger = logging.getLogger(__name__)
+ 
+ _attempted: dict[str, str] = {}  # home key -> settings fingerprint last tried
+@@ -77,6 +79,11 @@ def pending_entries(home: Path) -> list:
+ def recover_in(home: Path, *, report: Callable[[str], None]) -> list[str]:
+     """Install or point to every :func:`pending_entries` entry for *home* (the active, bound home). Returns
+     the installed plugin names; never raises. Blocking: call it off the event loop."""
++    # Employee sessions get managed capabilities from the enterprise catalog. Startup
++    # must not wait on the public catalog for adapters the employee cannot install.
++    if workbench_policy() is not None:
++        return []
++
+     from hermes_cli.left_core_migration import settings_fingerprint
+     from hermes_constants import hermes_home_key
+     key = hermes_home_key(home)
+diff --git a/hermes_cli/default_plugins.py b/hermes_cli/default_plugins.py
+index 5d1a0c6768..f9f1bad612 100644
+--- a/hermes_cli/default_plugins.py
++++ b/hermes_cli/default_plugins.py
+@@ -26,6 +26,8 @@ import threading
+ from pathlib import Path
+ from typing import Callable, Optional
+ 
++from hermes_cli.workbench.policy import workbench_policy
++
+ logger = logging.getLogger(__name__)
+ 
+ _INSTALLED_KEY = "_default_plugins_installed"
+@@ -122,10 +124,13 @@ def _placed(home: Path, entry) -> Path:
+ 
+ 
+ def fetch_policy(home: Path) -> str:
+-    """``"allowed"``, ``"denied"`` (``security.allow_lazy_installs`` off, or the env opt-out) or
+-    ``"unreadable"`` for *home* (managed overlay applied). Nothing is fetched unless allowed, but an
+-    unreadable config keeps the home owed, so a repaired file is picked up. Read without binding the
+-    profile: a whole-profile bind at boot would freeze the launch environment before boot sets it up."""
++    """Return the unattended fetch policy for *home* without binding its profile.
++
++    The managed workbench uses its enterprise catalog. Otherwise, honor the lazy-install
++    opt-out and keep an unreadable home owed so it can be picked up after repair.
++    """
++    if workbench_policy() is not None:
++        return "denied"
+     if os.environ.get("HERMES_DISABLE_LAZY_INSTALLS", "").strip().lower() in ("1", "true", "yes"):
+         return "denied"
+     from gateway.config_loader import read_yaml_layers
+diff --git a/tests/hermes_cli/test_platform_plugin_install_race.py b/tests/hermes_cli/test_platform_plugin_install_race.py
+index 3694bd4815..81ea603b52 100644
+--- a/tests/hermes_cli/test_platform_plugin_install_race.py
++++ b/tests/hermes_cli/test_platform_plugin_install_race.py
+@@ -241,6 +241,25 @@ def test_catalog_platform_credentials_install_a_default_entry_and_point_to_any_o
+     assert not any("chatthree" in line for line in said)
+ 
+ 
++def test_employee_gateway_does_not_query_the_public_platform_catalog(tmp_path, monkeypatch):
++    from hermes_cli import catalog_platforms, default_plugins, plugin_catalog
++
++    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
++    monkeypatch.setenv("WORKBENCH_MODEL_POLICY", json.dumps({
++        "url": "https://models.example/model/v1", "model": "fixture", "models": ["fixture"],
++    }))
++    catalog_requests = []
++
++    def load_catalog():
++        catalog_requests.append(True)
++        return []
++
++    monkeypatch.setattr(plugin_catalog, "load_catalog_live", load_catalog)
++    assert catalog_platforms.recover_in(tmp_path, report=pytest.fail) == []
++    assert default_plugins.install_defaults(tmp_path)["skipped"] == "lazy-installs-disabled"
++    assert catalog_requests == []
++
++
+ def test_a_catalog_platform_whose_credentials_another_platform_serves_is_not_reported(tmp_path, monkeypatch):
+     """The real catalog's community ``hermes-tag`` requires ``FEISHU_APP_ID``/``FEISHU_APP_SECRET``, which the
+     Feishu platform plugin this home has also requires: those credentials are served, so a working Feishu

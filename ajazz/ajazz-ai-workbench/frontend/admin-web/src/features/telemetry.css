@@ -1,0 +1,39 @@
+.telemetry-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.telemetry-page h2, .telemetry-page p { margin: 0; }
+.telemetry-page h2 { font-size: 21px; }
+.reading-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.reading-meta strong { color: var(--admin-accent); }
+.reading-meta span { color: var(--admin-muted); font-size: 13px; }
+.channel-table { table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }
+.channel-table th { width: 34%; }
+.channel-table ul { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.channel-table li { max-width: 100%; border-radius: 4px; padding: 2px 8px; background: var(--admin-paper); }
+
+.bucket-chart { margin: 0; padding: 12px var(--panel-padding) 16px; }
+.chart-detail, .chart-axis, .bucket-endpoints, .bucket-chart small { font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart-detail { margin: 4px 0 8px; min-height: 1.55em; color: var(--chart-meta); overflow-wrap: anywhere; }
+.chart-detail [role='tooltip'] { color: var(--chart-ink); }
+.chart-area { display: grid; grid-template-columns: fit-content(36%) minmax(0, 1fr); column-gap: 8px; }
+.chart-axis { display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr); justify-items: end; overflow-wrap: anywhere; }
+.chart-axis-mid { grid-row: 2; }
+.chart-axis > :last-child { grid-row: 3; align-self: end; }
+.bucket-plot { position: relative; border-block: 1px solid var(--chart-line); background: linear-gradient(to bottom, transparent calc(50% - .5px), var(--chart-line) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)); }
+.bucket-target { position: absolute; bottom: 0; height: 100%; display: flex; align-items: end; justify-content: center; }
+.bucket-plot-bar .bucket-target:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--mark) 12%, transparent); }
+.admin-app .bucket-target:focus-visible { outline-offset: -2px; z-index: 2; }
+.bucket-zero { display: block; width: min(78%, 44px); border-bottom: 2px solid var(--mark); }
+.bucket-line { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.bucket-stroke { fill: none; stroke: var(--mark); stroke-width: 2px; }
+.bucket-area { fill: var(--mark); opacity: .14; }
+.bucket-point { position: absolute; width: min(8px, 100%); aspect-ratio: 1; border-radius: 50%; background: var(--mark); box-shadow: 0 0 0 1px var(--surface); transform: translateY(50%); z-index: 1; }
+.bucket-endpoints { grid-column: 2; position: relative; padding-top: 4px; color: var(--chart-meta); }
+.bucket-future { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--chart-line) 5px 6px); }
+.bucket-missing { line-height: 1; }
+@media (forced-colors: active) {
+  .bucket-zero, .bucket-point { background: CanvasText; border: 1px solid CanvasText; }
+  .bucket-stroke { stroke: CanvasText; }
+  .bucket-area { fill: CanvasText; }
+}
+@media (max-width: 600px) {
+  .chart-detail { min-height: 3.1em; }
+}

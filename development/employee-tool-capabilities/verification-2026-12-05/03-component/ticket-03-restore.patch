@@ -1,0 +1,331 @@
+diff --git a/portable-components/restore.py b/portable-components/restore.py
+--- a/portable-components/restore.py
++++ b/portable-components/restore.py
+@@ -9,6 +9,7 @@
+ import stat
+ import sys
+ import tempfile
++import time
+ from contextlib import ExitStack, contextmanager
+ from pathlib import Path
+ from urllib.parse import urlsplit
+@@ -77,7 +78,7 @@
+ 
+ 
+ @contextmanager
+-def locked_windows_dir(path):
++def locked_windows_dir(path, *, exclusive=False):
+     # Pin a directory against replacement/reparse while writing a child. Open the link itself.
+     import ctypes
+     from ctypes import wintypes
+@@ -88,9 +89,17 @@
+     create.restype = wintypes.HANDLE
+     close = k.CloseHandle
+     close.argtypes, close.restype = [wintypes.HANDLE], wintypes.BOOL
+-    handle = create(str(path), 0x80, 1, None, 3, 0x02200000, None)  # READ_ATTRIBUTES, SHARE_READ
+-    if handle == ctypes.c_void_p(-1).value:
+-        raise ctypes.WinError(ctypes.get_last_error())
++    # READ_ATTRIBUTES alone does not participate in Windows sharing checks. Request
++    # FILE_LIST_DIRECTORY with no sharing for the per-component lock directory.
++    access, share = (0x81, 0) if exclusive else (0x80, 1)
++    while True:
++        handle = create(str(path), access, share, None, 3, 0x02200000, None)
++        if handle != ctypes.c_void_p(-1).value:
++            break
++        error = ctypes.get_last_error()
++        if not exclusive or error != 32:  # ERROR_SHARING_VIOLATION
++            raise ctypes.WinError(error)
++        time.sleep(0.1)
+     try:
+         if kind(path) != stat.S_IFDIR:
+             raise ValueError(f'Not a plain directory: {path}')
+@@ -100,7 +109,7 @@
+ 
+ 
+ @contextmanager
+-def pinned_dir(path, create_from):
++def pinned_dir(path, create_from, *, exclusive=False):
+     # Open each directory without following links. Do not create anything above the portable root.
+     with ExitStack() as stack:
+         current, fd = Path(path.anchor), None
+@@ -119,10 +128,13 @@
+                 except FileExistsError:
+                     pass
+             if os.name == 'nt':
+-                stack.enter_context(locked_windows_dir(current))
++                stack.enter_context(locked_windows_dir(current, exclusive=exclusive and current == path))
+             else:
+                 fd = os.open(part, flags, dir_fd=fd)
+                 stack.callback(os.close, fd)
++        if exclusive and os.name != 'nt':
++            import fcntl
++            fcntl.flock(fd, fcntl.LOCK_EX)
+         yield fd
+ 
+ 
+@@ -215,19 +227,33 @@
+                 raise ValueError(f'File SHA-256 mismatch: {name}')
+ 
+ 
+-def restore(root, catalog, component, verify_only, explicit):
+-    rows = catalog['components'][component]['files']
+-    missing = []
++def missing_files(root, rows):
+     for name, size, sha in rows:
+         check_member_name(name)
+         if not installed(root / name, size, sha):
+-            missing.append((name, size, sha))
++            yield name, size, sha
++
++
++def restore(root, catalog, component, verify_only, explicit):
++    rows = catalog['components'][component]['files']
+     if verify_only:
++        missing = list(missing_files(root, rows))
+         if missing:
+             raise ValueError(f'{component}: {len(missing)} missing file(s)')
+         return
+     receipt = root / 'portable-components/receipts' / (component + '.sha256')
+     content = (CATALOG_SHA256 + '\n').encode('ascii')
++    has_receipt = installed(receipt, len(content), hashlib.sha256(content).hexdigest())
++    if has_receipt and next(missing_files(root, rows), None) is None:
++        return  # A verified installation can still be reused on read-only media.
++    # A stable directory names the lock. Its open handle, not its existence, owns it.
++    lock = root / 'portable-components/locks' / component
++    with pinned_dir(lock, root, exclusive=True):
++        install(root, catalog, component, explicit, receipt, content)
++
++
++def install(root, catalog, component, explicit, receipt, content):
++    missing = list(missing_files(root, catalog['components'][component]['files']))
+     has_receipt = installed(receipt, len(content), hashlib.sha256(content).hexdigest())
+     if not missing and has_receipt:
+         return
+diff --git a/tests/test_restore_cli.py b/tests/test_restore_cli.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_restore_cli.py
+@@ -0,0 +1,223 @@
++"""Exercise the standalone restore CLI with release-pinned synthetic local packs."""
++import hashlib
++import json
++import os
++from pathlib import Path
++from queue import Queue
++import re
++import runpy
++import shutil
++import subprocess
++import sys
++import tempfile
++from threading import Thread
++import time
++import unittest
++from zipfile import ZipFile
++
++
++CANDIDATE = Path(__file__).resolve().parents[1]
++FIRST = 'resources/agent-payload/demo/one.txt'
++SECOND = 'resources/agent-payload/demo/two.txt'
++OTHER = 'locales/other.pak'
++
++
++def observed_cli():
++    # Pause a real restore at a filesystem operation, without replacing its I/O or locks.
++    signal, operation, target = sys.argv[2:5]
++    sys.argv = sys.argv[5:]
++
++    def observe(event, args):
++        nonlocal operation
++        if event == operation and args[0] and isinstance(args[0], str) and Path(args[0]).name == target:
++            operation = None
++            Path(signal).touch()
++            if sys.stdin.readline() != 'continue\n':
++                raise RuntimeError('Test gate closed')
++
++    sys.addaudithook(observe)
++    runpy.run_path(sys.argv[0], run_name='__main__')
++
++
++def link_directory(link, target):
++    if os.name == 'nt':
++        subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', str(link), str(target)],
++                       check=True, stdout=subprocess.PIPE)
++    else:
++        link.symlink_to(target, target_is_directory=True)
++
++
++class RestoreCLI(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.area = Path(temp.name).resolve()
++        self.root = self.area / 'portable workbench'
++        components = self.root / 'portable-components'
++        components.mkdir(parents=True)
++        self.repo = self.area / 'local pack repository'
++        release = self.repo / 'synthetic-v1'
++        release.mkdir(parents=True)
++        catalog = {'release': release.name, 'archive_name': 'unavailable-full.zip', 'components': {}}
++        for key, entries in [('demo', [(FIRST, b'first'), (SECOND, b'second')]), ('other', [(OTHER, b'other')])]:
++            pack = release / (key + '.zip')
++            with ZipFile(pack, 'w') as archive:
++                for name, data in entries:
++                    archive.writestr(name, data)
++            catalog['components'][key] = {
++                'pack_sha256': hashlib.sha256(pack.read_bytes()).hexdigest(), 'pack_size': pack.stat().st_size,
++                'files': [[name, len(data), hashlib.sha256(data).hexdigest()] for name, data in entries],
++            }
++        raw = json.dumps(catalog).encode('ascii')
++        (components / 'catalog.json').write_bytes(raw)
++        self.sha = hashlib.sha256(raw).hexdigest()
++        self.script = components / 'restore.py'
++        code = (CANDIDATE / 'portable-components/restore.py').read_text(encoding='utf-8')
++        # The release builder substitutes this pin. The shipping script and catalog stay intact.
++        code, count = re.subn(r"(?m)^CATALOG_SHA256 = '[0-9a-f]{64}'", f"CATALOG_SHA256 = '{self.sha}'", code)
++        self.assertEqual(count, 1)
++        self.script.write_text(code, encoding='utf-8')
++        self.receipt = components / 'receipts/demo.sha256'
++        if os.name == 'nt':
++            self.launcher = self.root / 'Restore-Components.cmd'
++            shutil.copyfile(CANDIDATE / self.launcher.name, self.launcher)
++            runtime = self.root / 'resources/agent-payload/tools/python-3.14.9+20261021-win32-x64'
++            runtime.parent.mkdir(parents=True)
++            link_directory(runtime, Path(sys.executable).parent)
++
++    def start(self, *args, gate=None):
++        cmd = [sys.executable, '-I', '-S', '-B']
++        if gate:
++            cmd += [__file__, '--observe', str(self.area / 'paused'), *gate]
++        cmd.append(str(self.script))
++        if os.name == 'nt' and not gate:
++            cmd = ['cmd.exe', '/d', '/c', 'call', str(self.launcher)]
++        proc = subprocess.Popen([*cmd, *map(str, args)], cwd=self.area, stdin=subprocess.PIPE,
++                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
++        def close():
++            if proc.poll() is None:
++                proc.kill()
++            proc.communicate(timeout=15)
++        self.addCleanup(close)
++        return proc
++
++    def paused(self, operation, target):
++        owner = self.start('install', 'demo', '--source', self.repo, gate=(operation, target))
++        deadline = time.monotonic() + 15
++        while not (self.area / 'paused').exists():
++            if owner.poll() is not None:
++                self.fail(owner.communicate()[0])
++            if time.monotonic() >= deadline:
++                self.fail('Install never reached the controlled filesystem operation')
++            time.sleep(0.02)
++        return owner
++
++    def start_waiter(self, source):
++        proc = self.start('install', 'demo', '--source', source)
++        first_line = Queue()
++        Thread(target=lambda: first_line.put(proc.stdout.readline()), daemon=True).start()
++        self.assertEqual(first_line.get(timeout=15).strip(), b'Checking demo...')
++        return proc
++
++    def finish(self, proc, *, release=False, success=True):
++        output, _ = proc.communicate(b'continue\n' if release else None, timeout=15)
++        self.assertEqual(proc.returncode == 0, success, output)
++        return output
++
++    def assert_installed(self):
++        self.assertEqual((self.root / FIRST).read_bytes(), b'first')
++        self.assertEqual((self.root / SECOND).read_bytes(), b'second')
++        self.assertEqual(self.receipt.read_bytes(), (self.sha + '\n').encode('ascii'))
++
++    def test_same_component_waits_and_reuses_while_other_component_installs(self):
++        owner = self.paused('open', 'demo.zip')
++        waiter = self.start_waiter(self.area / 'unavailable.zip')
++        self.finish(self.start('install', 'other', '--source', self.repo))
++        self.assertEqual((self.root / OTHER).read_bytes(), b'other')
++        with self.assertRaises(subprocess.TimeoutExpired, msg='Same-component request reached its offline source'):
++            waiter.wait(timeout=1)
++        self.finish(owner, release=True)
++        self.finish(waiter)
++        self.assert_installed()
++
++    def test_waiter_resumes_partial_publish_when_owner_is_killed(self):
++        owner = self.paused('os.rename' if os.name == 'nt' else 'os.link', '1')
++        self.assertEqual((self.root / FIRST).read_bytes(), b'first')
++        self.assertFalse(self.receipt.exists())
++        waiter = self.start_waiter(self.repo)
++        with self.assertRaises(subprocess.TimeoutExpired, msg='Waiter published while owner was still active'):
++            waiter.wait(timeout=1)
++        owner.kill()
++        owner.wait(timeout=15)
++        self.finish(waiter)
++        self.assert_installed()
++
++    def test_bad_pack_digest_publishes_nothing_and_can_retry_offline_after_install(self):
++        pack = self.repo / 'synthetic-v1/demo.zip'
++        valid = pack.read_bytes()
++        pack.write_bytes(bytes([valid[0] ^ 1]) + valid[1:])
++        output = self.finish(self.start('install', 'demo', '--source', self.repo), success=False)
++        self.assertIn(b'SHA-256 mismatch', output)
++        for path in (self.root / FIRST, self.root / SECOND, self.receipt):
++            self.assertFalse(path.exists())
++        pack.write_bytes(valid)
++        self.finish(self.start('install', 'demo', '--source', self.repo))
++        shutil.rmtree(self.repo)
++        self.finish(self.start('install', 'demo'))
++        self.finish(self.start('verify', 'demo'))
++        self.assert_installed()
++
++    def test_verified_legacy_install_is_reused_without_writing_lock_state(self):
++        for name, data in ((FIRST, b'first'), (SECOND, b'second')):
++            path = self.root / name
++            path.parent.mkdir(parents=True, exist_ok=True)
++            path.write_bytes(data)
++        self.receipt.parent.mkdir()
++        self.receipt.write_bytes((self.sha + '\n').encode('ascii'))
++        before = set(self.root.rglob('*'))
++        self.finish(self.start('install', 'demo'))
++        self.assertEqual(set(self.root.rglob('*')), before)
++        self.assert_installed()
++
++    def test_existing_different_file_is_preserved_on_retry(self):
++        target = self.root / SECOND
++        target.parent.mkdir(parents=True)
++        target.write_bytes(b'custom')
++        self.finish(self.start('install', 'demo', '--source', self.repo), success=False)
++        self.assertEqual(target.read_bytes(), b'custom')
++        self.assertFalse((self.root / FIRST).exists())
++        self.assertFalse(self.receipt.exists())
++
++    def test_redirected_payload_directory_fails_without_publishing(self):
++        outside = self.area / 'outside'
++        outside.mkdir()
++        payload = (self.root / FIRST).parent
++        payload.parent.mkdir(parents=True, exist_ok=True)
++        link_directory(payload, outside)
++        self.finish(self.start('install', 'demo', '--source', self.repo), success=False)
++        self.assertEqual(list(outside.iterdir()), [])
++        self.assertFalse(self.receipt.exists())
++
++    def test_regular_file_at_lock_path_is_preserved(self):
++        lock = self.root / 'portable-components/locks/demo'
++        lock.parent.mkdir()
++        lock.write_bytes(b'protected')
++        self.finish(self.start('install', 'demo', '--source', self.repo), success=False)
++        self.assertEqual(lock.read_bytes(), b'protected')
++        self.assertFalse(self.receipt.exists())
++
++    def test_rejects_redirected_install_lock_directory(self):
++        protected = self.area / 'protected'
++        protected.mkdir()
++        locks = self.root / 'portable-components/locks'
++        link_directory(locks, protected)
++        self.finish(self.start('install', 'demo', '--source', self.repo), success=False)
++        self.assertEqual(list(protected.iterdir()), [])
++        self.assertFalse(self.receipt.exists())
++
++
++if __name__ == '__main__':
++    if sys.argv[1:2] == ['--observe']:
++        observed_cli()
++    else:
++        unittest.main()

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "pages": {
+    "/openwiki/architecture/repository-map.md": {
+      "sourceFingerprint": "sha256:e3173f1f427f1136c52c4c324e459ad3e4a9f74ffe2e4d0a2d8975e361304b6a",
+      "pageVersion": "sha256:0154d8dad8ab16d235b7350968422c6f20c45ce3c46c097d022e0b6b1c401624",
+      "completedBy": "claude-code",
+      "completedRunId": "48b5df12-78a7-48f5-9035-30bc437648d2"
+    },
+    "/openwiki/client/employee-runtime.md": {
+      "sourceFingerprint": "sha256:e3173f1f427f1136c52c4c324e459ad3e4a9f74ffe2e4d0a2d8975e361304b6a",
+      "pageVersion": "sha256:45df7ba2f2e830d8e9bab41d414cb22ef0287601ed7421d298059e37e8baa076",
+      "completedBy": "claude-code",
+      "completedRunId": "48b5df12-78a7-48f5-9035-30bc437648d2"
+    },
+    "/openwiki/operations/run-and-test.md": {
+      "sourceFingerprint": "sha256:e3173f1f427f1136c52c4c324e459ad3e4a9f74ffe2e4d0a2d8975e361304b6a",
+      "pageVersion": "sha256:9dba2c2578452e8d6137c55e22dcf1683fe00305227a918ba4c5bdf798afc992",
+      "completedBy": "claude-code",
+      "completedRunId": "48b5df12-78a7-48f5-9035-30bc437648d2"
+    },
+    "/openwiki/quickstart.md": {
+      "sourceFingerprint": "sha256:e3173f1f427f1136c52c4c324e459ad3e4a9f74ffe2e4d0a2d8975e361304b6a",
+      "pageVersion": "sha256:290dc9be20268977ebec09ad5996f038317b6d02451591cc036093301e615d65",
+      "completedBy": "claude-code",
+      "completedRunId": "48b5df12-78a7-48f5-9035-30bc437648d2"
+    },
+    "/openwiki/server/company-capabilities.md": {
+      "sourceFingerprint": "sha256:e3173f1f427f1136c52c4c324e459ad3e4a9f74ffe2e4d0a2d8975e361304b6a",
+      "pageVersion": "sha256:edfb23677b2e1464476845aa1134c63e9f11c83904baa4d3c9a02212f10a47ac",
+      "completedBy": "claude-code",
+      "completedRunId": "48b5df12-78a7-48f5-9035-30bc437648d2"
+    },
+    "/openwiki/server/identity-and-admin.md": {
+      "sourceFingerprint": "sha256:e3173f1f427f1136c52c4c324e459ad3e4a9f74ffe2e4d0a2d8975e361304b6a",
+      "pageVersion": "sha256:3466399764fb6b35ed103e5579b57a8284240acbd9ee58412d4aa273477a2d69",
+      "completedBy": "claude-code",
+      "completedRunId": "48b5df12-78a7-48f5-9035-30bc437648d2"
+    },
+    "/openwiki/server/model-gateway.md": {
+      "sourceFingerprint": "sha256:e3173f1f427f1136c52c4c324e459ad3e4a9f74ffe2e4d0a2d8975e361304b6a",
+      "pageVersion": "sha256:0ff4fae6713de3f05f2358245833e12a5958e794992e00a8dad350a50cd3cfa1",
+      "completedBy": "claude-code",
+      "completedRunId": "48b5df12-78a7-48f5-9035-30bc437648d2"
+    }
+  }
+}
