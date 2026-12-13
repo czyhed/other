@@ -13,16 +13,14 @@
 
 - **登录要求** 保留钉钉扫码 → 企业 HTTPS 回调核验 → 浏览器跳转本机 `127.0.0.1` 临时端口 → 客户端接收一次性授权码 → 向后端换票 → 加载档案和工作区、进入主页。工作台与管理后台共用 FastAPI 和 PostgreSQL。钉钉通讯录确认是本企业内部在职员工后，首次扫码自动在共享数据库建档，默认归入「待分配」；已有员工复用原档案和工作区。外部、其他企业、停用和挂起账号继续拒绝。建档事务提交后才签发授权码，换票时复查员工状态。 [登录回调源码](ajazz/ajazz-ai-workbench/backend/app/ajazz_workbench/api/routes/workbench_auth.py)
 - **已验收** 隔离环境的 339 项后端测试通过。生产已核对运行文件和服务镜像内的补丁、API 与 PostgreSQL、Redis 就绪，以及无参数的企业 HTTPS 回调可达。 [发布复盘](AJAZZ-服务器部署经验包-2026-12-09/发布复盘.md#验证范围)
-- **首次建档验收** 办公网登录通过后，用此前未建档的本企业在职测试账号扫码两次：首次应进入主页并自动建档，第二次应复用同一档案与工作区。再用已有档案的在职测试账号确认原工作区可用。
-- **SSH 与 DBeaver 仍待排查** Mac OpenSSH 和 DBeaver 均在 SSH 识别信息交换时断开，具体断点待同步核对客户端探测与服务端报文。先确认 SSH 隧道可用，再验 PostgreSQL 连接。 [连接填法与排查步骤](AJAZZ-服务器部署经验包-2026-12-09/SSH与数据库排查.md)（其中旧 IP 为历史记录）。
+- **员工部门归属** 接手扫码补齐或后台改部门时，读[管理后台规格与 22 工单](.scratch/ai-admin-mvp/spec.md#员工扫码自动获取部门)。真实员工扫码仍暂停；历史员工包的现场验收不列为当前待办。
 - **下次发布与回滚** 磁盘 Compose 配置此前与运行容器不一致。常规构建前核对修复源码与生产配置是否进入正式构建来源；发布和回滚前先核对运行容器、镜像和备份，不直接用磁盘 Compose 重建现网。 [12 月 9 日发布操作手册](AJAZZ-服务器部署经验包-2026-12-09/发布操作手册.md)
 - **授权与验收记录** 12 月 9 日登录补丁和 12 月 10 日 IP 切换的生产操作均已完成，已有授权不延伸到其他生产变更。用指定的测试账号、目录、网页和应用验收，由员工本人扫码。只记录时间、步骤和结果，省略员工身份、聊天正文、业务媒体、凭据、令牌和扫码参数。
 
 ### 生产公网 IP 切换 · 2026-12-10
 
 - **已切换** 同一台实例的公网入口由 `previous-production.example.invalid` 换为 `production.example.invalid`。Nginx 已加载覆盖新 IP 的 HTTPS 证书，API 的钉钉回调为 `https://production.example.invalid/api/workbench/auth/callback`；登录逻辑和客户端本机 `127.0.0.1` 回调不变。用户报告已更新钉钉开放平台登记，未独立回读登记值。
-- **已验证** 从 Mac 严格校验公网 HTTPS：无参数回调返回预期 `400`，授权入口返回 `302` 跳转钉钉且携带新 IP 回调。服务器只读检查确认 API 就绪、PostgreSQL 和 Redis 正常、证书续期定时器活跃。此结果不代表办公网扫码已通过。
-- **下一步：办公网验收** 测试同事关闭代理和 VPN，用下方当前包验证「二维码出现 → 扫码返回工作台 → 进入首页」。若二维码出现前超时，先用 `Test-NetConnection production.example.invalid -Port 443` 确认能否连到服务，记录时间和错误。旧 IP 在办公网和热点上均未连通，具体断点未证实；无需登记员工电脑的私网 IP。
+- **已验证** 从 Mac 严格校验公网 HTTPS：无参数回调返回预期 `400`，授权入口返回 `302` 跳转钉钉且携带新 IP 回调。服务器只读检查确认 API 就绪、PostgreSQL 和 Redis 正常、证书续期定时器活跃。此结果只验证入口，不代表真实扫码通过。
 
 ### 管理入口与金额口径 · 2026-12-11
 
@@ -31,14 +29,16 @@
 - **已核实公网边缘配置** 在已连接的 OrcaTerm `ubuntu` Shell 内检查 `ajazz-ip-edge` 的 Nginx 生效配置。`/api/workbench/` 和两个指定的 `/model/v1/` 入口转发至 `127.0.0.1:8000`。`/admin/` 与 `/api/admin/` 未配置，落入默认 404。Mac 公网 HTTPS 复查证实管理页面、会话、名册和模型目录均返回 HTML 404。无参数钉钉回调仍返回预期 JSON 400。
 - **已核实 API 缺项** `ajazz-shared-server-api-1` 的回环端口为 `127.0.0.1:8000`。该端口上的 `/api/v1/health/ready` 返回 200，PostgreSQL 和 Redis 均就绪。直连 `/api/admin/auth/me` 与 `/api/admin/employees` 返回 JSON `503 admin_not_configured`，四项 `ADMIN_` 登录及企业配置均为空。直连 `/api/admin/models` 返回 FastAPI JSON 404，需要发布包含模型目录与分配路由的 API 镜像。生产库当前 Alembic 版本为 `0005_merge_auth_and_skills`，已确认 `employees` 和 `enterprise_identities` 存在，至少有一条已核验身份绑定，尚无 `usage_calls` 表。运行镜像的 OpenAPI 不包含管理模型路由。
 - **生产目录与 IP 运维状态** 运行 API 的 Compose 标签指向 `/opt/ajazz/ajazz-ai-workbench/deploy/server/compose.yaml`，应用代码随镜像提供，网关配置从 `/etc/ajazz-server/` 只读挂载。磁盘工程目录未发现 `.git`、模型管理路由文件或管理前端 `dist/index.html`。运行的 `ajazz-ip-edge` 从 `/etc/ajazz-tls/edge.conf` 只读挂载 Nginx 配置，并从 `/etc/ajazz-tls/` 挂载证书目录。API 和边缘容器的当前挂载未引用本次清单里的历史发布、临时或备份目录。`ajazz-ip-renew.timer` 活跃，12 月 11 日最近一次续期服务退出码为 0。上次 IP 切换临时单元在 12 月 10 日留下退出码 1，当前新 IP 的 TLS 校验、边缘就绪和空参数回调均正常。
-- **生产发布与验收** 获得独立发布授权后，先核对现网 API 镜像、数据库迁移和备份，准备版本匹配的 API 与后台静态产物。通过生产私有配置启用管理员登录，`ADMIN_ENTERPRISE_ID` 必须匹配工作台现有 `DINGTALK_CORP_ID`。发布后台静态产物时使用 Vite `--base=/admin/`，使资源落在 `/admin/assets/`。HTTPS 边缘托管 `/admin/` 并按原路径转发 `/api/admin/` 到同一个工作台 API。核对 Redis 网关策略、部门模型上限及模型授权写开关的切换条件。办公网验收使用本企业在职测试账号，首次扫码进入工作台，后台刷新后出现一条「已核验」档案，再扫码仍为同一档案。随后在部门上限内分配审批范围内的测试模型，回读后台授权并刷新工作台确认模型可见。生产检查只读，本轮没有执行发布或授权变更。 [现网发布与回滚](AJAZZ-服务器部署经验包-2026-12-09/发布操作手册.md) · [网关策略发布要求](ajazz/ajazz-ai-workbench/deploy/server/README.md#deployment-policy-contract)
-- **SSH 当前状态** OrcaTerm 的连接已实测可执行上述只读检查。Mac OpenSSH 对新 IP 验证到与旧 IP 已保存的主机密钥一致，并进入认证阶段。本机 `ssh-add -l` 为空，SSH 客户端未提交公钥，`~/.ssh/` 也没有默认命名的私钥。若已有该实例授权的本地私钥，使用 `/usr/bin/ssh-add --apple-use-keychain <私钥路径>` 加载，随后用 `ssh-add -l` 确认。若 OrcaTerm 连接配置使用密码，在该会话内做运维即可。切换为 OpenSSH 公钥认证需要为 `ubuntu` 单独登记对应公钥。
+- **生产发布与验收** 获得独立发布授权后，先核对现网 API 镜像、数据库迁移和备份，准备版本匹配的 API 与后台静态产物。通过生产私有配置启用管理员登录，`ADMIN_ENTERPRISE_ID` 必须匹配工作台现有 `DINGTALK_CORP_ID`。发布后台静态产物时使用 Vite `--base=/admin/`，使资源落在 `/admin/assets/`。HTTPS 边缘托管 `/admin/` 并按原路径转发 `/api/admin/` 到同一个工作台 API。核对 Redis 网关策略、部门模型上限及模型授权写开关的切换条件。员工扫码与部门归属的现行验收条件见管理后台规格及 22 工单；此处为 12 月 11 日发布前只读记录。 [现网发布与回滚](AJAZZ-服务器部署经验包-2026-12-09/发布操作手册.md) · [网关策略发布要求](ajazz/ajazz-ai-workbench/deploy/server/README.md#deployment-policy-contract)
+- **服务器运维入口** 沿用已验证的 OrcaTerm 会话，操作范围以[部署 SOP](SOP/DEPLOY_SOP.md)为准。
 - **前端基准** 「模型管理、网关治理、Skill 管理、系统管理」沿用 v3。「用量详情」沿用 v2 的消耗分布与调用分析，两图均在个人消耗明细之前，按模型或部门切换，使用调用账本中的内部估算金额和已派发请求数。模型授权受部门上限约束。本机 HTTPS 已检查两种维度、图表模式、数据表和 390px 页面布局。隔离后端已用同一条集成测试走通模拟钉钉首次扫码、管理员查看「已核验」档案、转入授权部门、分配模型、再次扫码复用同一档案与工作台读取已分配模型。后端全量 511 项和前端浏览器回归均通过。 [扫码与模型授权集成测试](ajazz/ajazz-ai-workbench/backend/tests/test_admin_mvp_integration.py)
 - **已确认的金额口径** 员工和部门使用内部估算 USD，非财务结算。按调用发生时生效的模型输入／输出单价逐笔计价，保存金额和价格版本；未知用量或价格单列未计价笔数，不填零。员工按稳定 ID、部门按调用时归属聚合，可下钻到同一批调用。Magpie 网关总额独立展示，不按比例分摊。本地已验证价格快照和管理接口；旧调用不回填，本轮未配置生产费率。 [费率与迁移顺序](ajazz/ajazz-ai-workbench/deploy/server/README.md#internal-usage-estimates)
 
 ## Windows 原生工具与聊天附件
 
-### 当前员工便携测试包 · 2026-12-10
+本节及下方 RC4／RC5／RC6 记录仅供历史版本追溯。2026-12-13 用户已将旧员工包现场验收、聊天附件正文核查、旧 Employee 历史迁移及 Mac OpenSSH／DBeaver 排查移出当前待办；历史记录中的未覆盖项不自动转为当前管理后台验收任务。
+
+### 历史员工便携测试包 · 2026-12-10
 
 发给测试同事的是 [AJAZZ-Workbench-Employee-2026.12.10.zip]($HOME/AJAZZ安装包/AJAZZ-Workbench-Employee-2026.12.10.zip)。解压到 Windows 本地新目录，用普通用户运行 `AJAZZWorkbench.exe`。
 
@@ -46,7 +46,7 @@
 | --- | --- |
 | 当前成品 | `454,232,310` 字节，SHA-256 `7d1d212a1b69c4251d89b10302b30d1e22b383bdfee2f11f503f0b156d2da697`，EXE 未签名 |
 | 本次变更 | 逐项比较 27,500 个 ZIP 条目，只有 `resources/enterprise/config.json` 中的 `api_origin` 改为 `https://production.example.invalid`；其他文件内容不变。 |
-| 直接基线（12 月 9 日） | [Hermes Parity Fix 便携 ZIP]($HOME/AJAZZ安装包/AJAZZ-Workbench-Employee-2026.12.09-Hermes-Parity-Fix-Windows-x64-Portable.zip)，SHA-256 `cb88311830b6e8895327c7fed4b006b4a04c6b439f2f41ef751d5455a0c71250`。该包是旧 IP 的历史基线，不用于当前办公网验收。 |
+| 直接基线（12 月 9 日） | [Hermes Parity Fix 便携 ZIP]($HOME/AJAZZ安装包/AJAZZ-Workbench-Employee-2026.12.09-Hermes-Parity-Fix-Windows-x64-Portable.zip)，SHA-256 `cb88311830b6e8895327c7fed4b006b4a04c6b439f2f41ef751d5455a0c71250`。该包仅为旧 IP 的历史基线。 |
 | 12 月 9 日构建基线 | 同目录的 `AJAZZ-Workbench-Employee-2026.12.09-Native-Tools-Combined-Test-030957a4-Employee-Identity-Fix-Windows-x64-Portable.zip`，SHA-256 `d5d7e2ca0b8a2f37cb8451a9f6ec62e60119d977ca235024b4c28cba5bf9f58b` |
 | 12 月 9 日修复源码 | `$HOME/Documents/employee-native-tools-private/integration`，分支 `fix/employee-hermes-parity`。打包时修复仍在工作区，分支 HEAD `bedf0a7d` 是修复前的版本。 |
 
@@ -66,9 +66,7 @@
 
 **12 月 9 日 Windows 验证范围。** Windows 11 26H2 ARM64（build 26300.9974）使用 x64 仿真运行该日解压成品。普通用户通过实际网关创建并回读项目，逐档写入并读回三种审批模式，两次初始化后保留项目与审批选择。拒绝写入命令后，测试文件未生成。历史兼容检查在原包与修复包上均复现同样的 9 项失败，其中一项缺少 `existing_settings_probe.py`。[Windows 离线回执](/private/tmp/ajazz-parity-delivery-o0fi19th/windows-qa.log) · [原包对照](/private/tmp/ajazz-parity-final-ayd7k_3b/runtime-control.log) · [候选包对照](/private/tmp/ajazz-parity-final-ayd7k_3b/runtime-legacy-final.log)
 
-**待员工实测。** 在原生 Intel/AMD Windows x64 上由员工本人扫码，优先点击原生文件夹选择器创建项目，再分别拒绝单条和同批命令，检查测试目录的实际变化。随后对照上表确认空白会话焦点、模型短名、审批设置及个人技能开关。
-
-聊天附件正文是否传到模型仍待单独核实，可沿桌面聊天入口、上传路由、会话附件到模型请求逐段检查。组件分发按既有需求执行，轻量组件随包，重型依赖在登录后从 NAS 自动准备，管理员下发 Skill 与插件留待后续。[原生工具规格](.scratch/employee-native-tools/spec.md) · [候选包与遗留工单](.scratch/employee-native-tools/progress.md)
+组件分发按既有需求执行，轻量组件随包，重型依赖在登录后从 NAS 自动准备，管理员下发 Skill 与插件留待后续。旧包材料供追溯：[原生工具规格](.scratch/employee-native-tools/spec.md) · [历史候选记录](.scratch/employee-native-tools/progress.md)。
 
 ## RC6 安装版 · 2026-12-04
 
@@ -95,7 +93,7 @@
 | 项目 | 位置或校验值 |
 | --- | --- |
 | RC5 安装版回退 ZIP | `$HOME/Downloads/AJAZZ-AI-Workbench-Windows-EXE/AJAZZ-Workbench-x64-Lite-RC5-Install.zip`，486,802,568 字节，SHA-256 为 `a18b4e1c60ec31a1d9f0ae88aa6cc1e4ebfbdf4d70421584278bda30ddf0e55c`。未签名。 |
-| 安装版普通用户回执 | `$HOME/Downloads/ajazz-qa-install-zzNmxBH8/receipt.json`、`gate.png`、`cleanup.json`。Windows 11 26H2 ARM64 build 26300.9974，Session 0，运行 x64 成品。从共享目录无参数初装耗时 75 秒，安装器启动本地工作台及登录子进程。核对开始菜单目标和工作目录后从该目标再次启动，截得可见的“使用钉钉登录”按钮。重复安装耗时 111 秒，保留测试标记文件、EXE 时间戳，无残留暂存目录。测试结束后已清理一次性账号及 profile。真实员工扫码与原生 Intel/AMD Win10、Win11 安装仍待实测。 |
+| 安装版普通用户回执 | `$HOME/Downloads/ajazz-qa-install-zzNmxBH8/receipt.json`、`gate.png`、`cleanup.json`。Windows 11 26H2 ARM64 build 26300.9974，Session 0，运行 x64 成品。从共享目录无参数初装耗时 75 秒，安装器启动本地工作台及登录子进程。核对开始菜单目标和工作目录后从该目标再次启动，截得可见的“使用钉钉登录”按钮。重复安装耗时 111 秒，保留测试标记文件、EXE 时间戳，无残留暂存目录。测试结束后已清理一次性账号及 profile。此回执只覆盖该历史批次的仿真环境。 |
 | RC5 便携 ZIP | `$HOME/Downloads/AJAZZ-AI-Workbench-Windows-EXE/AJAZZ-Workbench-x64-Lite-RC5.zip` |
 | RC5 大小与 SHA-256 | `486,792,153` 字节，低于 `500,000,000` 字节的下载上限；`23fdebf7a522bd771c889e54cd1e7435803fe77fbe377d472e1fa09e5b51d484`。解压后占用另计。 |
 | RC5 Windows 回执与截图 | `$HOME/Downloads/ajazz-net-share-jt5g56yq/`。`direct.json` 和 `proxy.json` 记录接口、主窗和网关结果，`install.json` 记录受测 ZIP 摘要。 |
@@ -123,7 +121,7 @@
 
 **成品验收。** 在 Windows 11 ARM64 上运行发布的 x64 EXE，使用隔离账号和模拟企业 HTTPS 服务。同一代理设置下，RC4 浏览器走代理，随后桌面换码却命中直连端，被测试服务按设计拒绝；RC5 换码、两次 `/me` 和模型授权全部经代理返回 200。关闭代理后，RC5 也全部直连成功。两组都实际进入 Hermes 主界面，聊天输入框可见，员工网关在运行；正常关窗后注销成功，网关退出。直连组还验证了模拟模型的流式回复。
 
-**下一位 agent 的首项实测**是让原故障机保留原代理设置，从 RC5 新目录启动，用真实员工账号扫码并发送一条消息。分别记录“进入主界面”和“收到企业模型回复”。`/model/v1/session` 成功只证明取得模型授权；登录后的推理使用独立的 Python 网关客户端（`hermes/hermes_cli/workbench/policy.py::inference_client` 设置了 `trust_env=False`）。如果已进首页但发消息超时，从推理请求的网络路径查起。自动验收尚未覆盖代理下的实际模型回复、真实钉钉账号或 PAC 自动代理配置。
+**RC5 验收边界。** `/model/v1/session` 成功只证明取得模型授权，不代表后续推理可用。该历史批次未覆盖代理下的实际模型回复、真实钉钉账号或 PAC 自动代理配置，不作为当前验收任务。
 
 ## RC5 共享目录启动弹窗与本地安装入口
 
@@ -147,17 +145,11 @@
 
 - **瘦身依据。** 完整 RC1 ZIP 为 1,443,028,956 字节。Lite 随包保留便携 CPython 3.14.9 x64、TLS、SQLite，以及文件读写和搜索所需的 Git/Bash、ripgrep、uv。早期约 313 MB 的试包能显示界面，但实际文件操作缺 Bash，因此放弃。RC2/RC3 回归覆盖文件写入、读回和公开信息搜索。11 个可选补充包按固定摘要恢复，尚无公共下载服务。RC3 还为未选择统计偏好的员工关闭了输入框上方的统计提示，保留员工已明确设置的偏好。
 - **已有 `cc` 与新机器人。** 历史 BotFix 修复了切换 `cc` 时的 `Gateway absent (ensure_failed)`。同一员工工作区使用一个受管网关，按机器人的 profile 路由。机器人历史定位依赖该 profile 中标题恰为 `Bot Chat` 的会话，查询须包含隐藏会话。BotFix 的隔离 Windows 验收覆盖已有 `cc` 续聊、新机器人收到回复，以及员工 A → B → A 的历史隔离。历史包为下载目录下的 `1.zip`，Windows 回执在 `$HOME/Downloads/botfix-qa-Z0SOSW/r2-pass.json`。
-- **内置 Employee 的旧历史仍待迁移。** 实际旧员工库 `quick_check` 通过，但有 7 条记录使用 `agent:main:local:dm:<id>`，包括唯一的 `Bot Chat`。当前 employee profile 期望 `agent:employee:local:dm:<id>`，因此查询报 `storage_unavailable`。查询失败应保留原历史，避免自动新建空对话。`hermes/scripts/workbench/lite_receipt_repair.py` 只在合成副本上验证过。真实员工库尚未迁移；若要处理，应先取得确认，在副本内核对 receipt、sessions 和 routing，并保留合法 root 路由。
 - **授权恢复。** 较早版本已修复同一员工重新扫码后草稿丢失，以及授权失效时误提示填写个人 API Key。macOS Electron 测过普通聊天与机器人草稿恢复。历史服务端修复涉及连续追问的 `400 unsupported_message` 和旧推理凭据的 `401 invalid_token`；会话心跳为 600 秒，滚动空闲期为 1800 秒。
 
-## 下一轮员工实测
+## 旧版安装与仓库检查
 
-12 月 9 日便携包的验收项目见[当前员工便携测试包](#当前员工便携测试包--2026-12-09)。以下步骤保留供 RC5 回归时使用。
-
-1. 在原生 Intel/AMD Windows 10 22H2 x64 和 Windows 11 x64 上分别从本地磁盘启动 RC5。记录系统构建号、EXE 路径和签名提示。原生机器上的完整流程仍待验收。
-2. 员工本人扫码，打开已有 `cc`，确认能看见旧消息，发一条新消息并等到完整企业模型回复。再创建一个机器人并发送另一条消息，切回 `cc` 核对历史归属。保留 `%LOCALAPPDATA%\Enterprise Workbench` 中的员工数据。
-3. 用临时文件验证写入、读回和搜索命中，再检索一条可核对来源与日期的公开信息。关闭主窗后核对本次网关已退出，重新登录检查历史。长时间休眠或断网后的恢复仍待实机验证。
-4. 若失败，记录时间、系统版本、运行路径、最后成功步骤和脱敏报错。真实账号、聊天内容、二维码、登录 URL 查询串、Cookie、授权码和令牌不进入交接记录。
+下列 RC5 安装与仓库检查仅供历史追溯，不列为当前验收任务。
 
 **安装版检查（12 月 4 日）。** `enterprise-workbench/installer/build.py` 的 Ruff 与 Windows footguns 检查通过。桌面 `windows.test.cjs` 和 `session.test.cjs` 在开发机上共 6 项通过。构建脚本已为编译器调用加上 600 秒超时。重跑全仓 `scripts/check` 后，22 项中仍有 7 项失败，与下文的 RC5 基线相同，最终输出没有指向 `enterprise-workbench/installer/` 的条目。
 

@@ -78,7 +78,7 @@ sudo docker exec ajazz-shared-server-postgres-1 sh -ec '
 sudo docker inspect --format '{{range $name, $net := .NetworkSettings.Networks}}{{println $name $net.IPAddress}}{{end}}' ajazz-shared-server-postgres-1
 ```
 
-**开发机用 DBeaver**：SSH 页填生产 IP、`22`、`deploy-user`，先测 SSH 隧道。主页面填 `docker inspect` 输出的 PostgreSQL 私网 IP、`5432`、`ajazz_workbench`、`ajazz` 和 `<数据库密码>`。成功标志是隧道通过且能执行 `SELECT current_database(), current_user;`。容器 IP 重建后可能变。PostgreSQL 和 Redis 均保留在 Docker 私有网络，生产宿主机的 `127.0.0.1:5432` 没有发布。若 SSH 转发不可用，使用上面的服务器内查询。 [SSH 与数据库排查记录](AJAZZ-服务器部署经验包-2026-12-09/SSH与数据库排查.md)
+PostgreSQL 和 Redis 均保留在 Docker 私有网络；查库沿用上述服务器内只读查询。
 
 ## 3. 版本号和打包
 
@@ -203,11 +203,7 @@ done
 
 **本次现网复测（2026-12-11）**：HTTPS 证书校验通过，依次收到 `204`、`200`、`401`、`400`，后台两项 JS/CSS 资源返回 `200`。Chrome 实测管理员登录、员工名册显示「已核验」、模型管理、用量详情和退出均通过。钉钉授权入口返回 `302`，指向官方授权页并携带生产回调。复测覆盖当前生产批次，Compose 接管需在切换后重跑同一清单。
 
-**在办公网 Windows 机器**，在约定的员工验证时段使用核验过的便携包，先检查 `resources/enterprise/config.json` 的 `api_origin` 是 `https://production.example.invalid`。点击钉钉登录后，API 授权入口应返回 302，由浏览器抵达 `https://login.dingtalk.com/oauth2/auth`，授权请求中的回调应为生产 HTTPS 回调。只记录地址的固定部分和状态。真实扫码目前暂停，下面三项保持待验：
-
-1. 本企业在职、此前未建档的授权测试员工本人扫码，进入工作台首页，管理员能看到一条「已核验」档案。
-2. 同一测试员工再扫码，复用原档案和工作区；已有档案的测试账号能进入原工作区。
-3. 管理员在部门上限内分配批准的测试模型，保存后回读；员工刷新工作台后能看到该模型并完成约定的测试推理。
+**员工扫码验收**：真实员工扫码仍暂停。需要验收扫码部门归属时，以[管理后台规格和 22 工单](../.scratch/ai-admin-mvp/spec.md#员工扫码自动获取部门)为准，并另行获得授权。历史 Windows 包不作为当前发布验收条件。
 
 发布记录写明时间、版号、镜像 ID、数据库修订、各项通过或待验。员工身份、截图里的业务信息、扫码参数和请求内容留在各自私有系统里。
 
@@ -224,10 +220,9 @@ done
 | 现象 | 排查和通过标准 |
 | --- | --- |
 | SSH `Permission denied` | 已到认证阶段。在开发机确认是否加载了授权私钥，`ssh-add -l` 可查本机 agent。用已验证的 OrcaTerm 会话，或在腾讯云控制台同一实例执行命令。握手阶段断开时先查网络、代理与 TCP 22。 |
-| DBeaver 连不上 | 先让 SSH 隧道通过，再核对 Docker 内 PostgreSQL 地址、库名和独立数据库密码。服务器内只读查询成功可帮助区分数据库和隧道问题。 |
 | `/admin/` 404 或页面空白 | 查活跃 API 镜像是否带 `/app/admin-site/index.html`，镜像是否注册 `/admin`，`/admin/assets/` 是否返回 200，Nginx 是否仍转发原路径。 |
 | 管理接口返回 503 | 会话接口查私有 `ADMIN_` 配置。只有模型目录失败时，查 Magpie 健康、API 的网关密钥挂载及 Redis 生效策略。重发策略前确认不会覆盖现有授权。 |
-| 点扫码没出现二维码 | 办公网 Windows 执行 `Test-NetConnection production.example.invalid -Port 443`，查客户端 `api_origin`、TLS、授权请求 302 和钉钉平台的回调登记。旧 IP 的历史包需核对版本。 |
+| 点扫码没出现二维码 | 核对客户端 `api_origin`、HTTPS 连通性、授权请求 302 和钉钉平台的回调登记。 |
 | 公网 TLS 失败或 Nginx 502 | 在生产运行 `systemctl status ajazz-ip-renew.timer`、`sudo docker exec ajazz-ip-edge nginx -t`，再检查 API 回环就绪，确认容器内外配置哈希相同。证书校验、回环和公网探测都通过才算恢复。 |
 | SHA-256 对不上或磁盘空间不足 | 停在上传、验包或构建阶段。在生产用 `df -h` 和 `sudo docker system df` 定位空间，重新比对发布包。保留当前镜像、回滚镜像和数据卷。 |
 
@@ -236,6 +231,6 @@ done
 - **首次归并验收**：把正式构建、切换脚本和 `smoke.sh` 纳入仓库根目录 `deploy/`，确认沿用现网依赖与数据卷，在隔离环境验收后安排首次生产切换。
 - **登录和凭据保管**：OrcaTerm 当前使用密码还是授权私钥？正式的密码、校验文件及 TLS 私钥由哪个私有位置保管？只需确认方式和位置。
 - **生产盘点与恢复**：确认实际 `.env` 路径、Docker 数据根目录、Magpie 完整镜像摘要及持久化宿主机路径、Redis 与 PostgreSQL 的备份周期和保留期。确认生产是否已运行 `usage-projection`、是否已配置生产费率；仓库包含 worker，12 月 11 日浏览器能打开用量页，采集完整性待核实。
-- **员工端验收**：确认钉钉开放平台回调登记值、重新开发的员工包版本与 `api_origin`，以及恢复办公网扫码验收的时间。
+- **钉钉登记**：核对现行应用的回调登记和员工通讯录可见范围；按 22 工单安排获准的部门归属验收。
 
 现有参考文件：[应用目录里的 Compose 模板](ajazz/ajazz-ai-workbench/deploy/server/compose.yaml) · [后端 Dockerfile](ajazz/ajazz-ai-workbench/backend/Dockerfile) · [私有配置和网关手册](ajazz/ajazz-ai-workbench/deploy/server/README.md) · [12 月 11 日首次切换记录](handoff/AJAZZ-生产管理后台发布与回滚.md) · [12 月 11 日发布前盘点](handoff/AJAZZ-生产服务器简表.md)

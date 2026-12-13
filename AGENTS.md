@@ -17,7 +17,7 @@ Use the repository's documented maintenance process to refresh generated pages a
 
 ## AJAZZ 交接
 
-- 处理工作台钉钉扫码授权、API 发布或 SSH 与 DBeaver 连接时，读 [扫码登录与服务器发布交接](AGENT.md#钉钉扫码登录与服务器发布)。
+- 处理工作台钉钉扫码、员工部门归属或 API 发布时，读 [扫码登录与服务器发布交接](AGENT.md#钉钉扫码登录与服务器发布)。
 - 接手 Windows 组件、原生工具或聊天附件时，读 [Windows 工具与附件交接](AGENT.md#windows-原生工具与聊天附件)。
 
 ## Agent skills
