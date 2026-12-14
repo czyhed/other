@@ -1,5 +1,19 @@
 # 09 · 管理后台 API 本地验收记录（部分）
 
+## 2026-12-13 · 新本机验收环境
+
+[本机验收入口](本机验收入口.md) 与 19443 的历史预览独立。首个隔离候选使用真实 HTTPS FastAPI、PostgreSQL、Redis、专用 Magpie 和不对外转发的合成模型。账号、签名、费用均为本地测试配置。
+
+- [实际业务接口](/private/tmp/ajazz-local-accept.4cgWRdSy/baseline.log)：真实 SSE／非流式合成调用经投影进入明细和个人／部门汇总，核对 1,000 个已确认 Token，另验证 Skill 验签、目标部门下载及撤回。
+- [模型组与调用账本](/private/tmp/ajazz-local-accept.4cgWRdSy/groups-ledger.log)：首次核验后选默认 A，人工改 B 后再次模拟登录不覆盖；旧票与显式空名单被拒。5 条记录对应 3 次实际派发、2 次未派发拒绝。
+- [权限隔离](/private/tmp/ajazz-local-accept.4cgWRdSy/rolecheck.log) 与 [专用 Magpie 三个窗口](/private/tmp/ajazz-local-accept.4cgWRdSy/monitor-retest.log)：普通管理员账号管理 403；员工票与管理 Cookie 不互通；真实回环指标与管理接口的时间桶、Token、USD、计价覆盖和公开模型一致。
+
+上述联调证据对应首个本地候选。现已切换到 `ebd9d2ea`，从提交重新构建并核对现场 HTML；Alembic 升级／降级／再升级、Ruff 及 [614 项后端测试](/private/tmp/ajazz-local-accept.4cgWRdSy/release-ebd9d2ea08/logs/pytest.log) 通过。该版本的 [推理与计费汇总](/private/tmp/ajazz-local-accept.4cgWRdSy/release-ebd9d2ea08/logs/baseline.log) 和 [部署隔离的本机 Magpie 三窗口比对](/private/tmp/ajazz-local-accept.4cgWRdSy/release-ebd9d2ea08/logs/monitor.log) 已实际重跑。目标服务器 Magpie、管理员账号权威和真实扫码证据仍缺，09 保持部分验收。
+
+当前本机已更新到 `bfa26500`。从固定提交重新构建并核对 HTTPS HTML；[后端 629 项](/private/tmp/ajazz-local-accept.4cgWRdSy/release-bfa2650052/logs/pytest.log) 与 [本机监控三窗口](/private/tmp/ajazz-local-accept.4cgWRdSy/release-bfa2650052/logs/monitor.log) 再次通过。重新核验、按文本能力计算可用模型与截断用量结果另有[合并候选专项](/private/tmp/ajazz-local-accept.4cgWRdSy/models/last-merged-critical.log)，属于隔离测试，而非目标环境观察。
+
+测试提交 `a1ac241d` 仅补两项后端回归：旧票所剩最后一个模型失去文本能力后拒绝且不派发；授权记录丢失后重新核验不会重放已完成分组。[631 项后端门禁](/private/tmp/ajazz-local-accept.4cgWRdSy/models/followup-backend-full.log)通过。运行源码无差异，继续部署 `bfa26500`，既有实际浏览器证据有效。
+
 **结论：下表本地流程已有证据；09 未完成。** 使用同一隔离测试企业、真实 FastAPI、PostgreSQL 与 Redis。模型回包来自本地合成网关；不作为部署版 Magpie 的监控或渠道证据。
 
 | 菜单 | API | 正向结果 | 拒绝／不可用结果 | 证据 |
