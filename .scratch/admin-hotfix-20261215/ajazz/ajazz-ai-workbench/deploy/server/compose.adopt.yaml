@@ -1,0 +1,89 @@
+# Attach the new API to the running services over their existing networks.
+# PostgreSQL, Redis, Magpie and the edge proxy are managed outside this project.
+services:
+  api:
+    image: ${RELEASE_API_IMAGE:?Supply the verified release image}
+    restart: unless-stopped
+    env_file:
+      - path: ${RELEASE_API_ENV:?Supply the private preserved API environment}
+        format: raw
+    environment:
+      APP_ENV: production
+      PYTHONPATH: /app/app
+      MAGPIE_MONITOR_SOCKET: /run/monitor/reader.sock
+    ports:
+      - "127.0.0.1:${RELEASE_PORT:?Supply the staging or live loopback port}:8000"
+    volumes:
+      - type: bind
+        source: ${RELEASE_GATEWAY_POLICY:?Supply the existing policy file}
+        target: /run/secrets/gateway-deployment.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${RELEASE_GATEWAY_KEY:?Supply the existing API gateway key file}
+        target: /run/secrets/magpie-gateway-key
+        read_only: true
+        bind:
+          create_host_path: false
+      - monitor_socket:/run/monitor:ro
+    networks: [private, egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  magpie-reader:
+    image: ${RELEASE_API_IMAGE:?Supply the verified release image}
+    command: ["python", "-m", "ajazz_admin.magpie_reader"]
+    restart: unless-stopped
+    read_only: true
+    env_file:
+      - path: ${RELEASE_READER_ENV:?Supply the verified dedicated enterprise and approved models}
+        format: raw
+    environment:
+      PYTHONPATH: /app/app
+    volumes:
+      - type: bind
+        source: ${RELEASE_MONITOR_KEY:?Supply the private native Web key for the reader}
+        target: /run/secrets/magpie-web-key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${RELEASE_MONITOR_PROVIDERS:?Supply the approved public-only model mapping}
+        target: /run/secrets/providers.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - monitor_socket:/run/monitor
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect('/run/monitor/reader.sock'); s.close()"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: none
+
+networks:
+  private:
+    name: ${RELEASE_PRIVATE_NETWORK:?Supply the existing private network name}
+    external: true
+  egress:
+    name: ${RELEASE_EGRESS_NETWORK:?Supply the existing egress network name}
+    external: true
+
+volumes:
+  monitor_socket:

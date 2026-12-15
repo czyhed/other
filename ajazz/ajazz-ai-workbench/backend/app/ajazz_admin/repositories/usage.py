@@ -2,10 +2,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from ajazz_workbench.models import Department, Employee
 from ajazz_workbench.models.usage_call import UsageCall
-from sqlalchemy import Select, and_, case, func, null, or_, select
+from sqlalchemy import Select, and_, case, func, null, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
@@ -147,36 +148,7 @@ class UsageRepository:
         window: UsageWindow,
     ) -> tuple[list[CallMetadata], int]:
         call = UsageCall
-        query = (
-            select(
-                call.call_id,
-                call.employee_id,
-                Employee.name.label("employee_name"),
-                call.department_id,
-                Department.name.label("department_name"),
-                call.model_id,
-                call.started_at,
-                call.dispatched,
-                call.status,
-                call.duration_ms,
-                call.error_category,
-                call.input_tokens,
-                call.output_tokens,
-                call.total_tokens,
-                call.usage_status,
-                call.cost_usd,
-                call.price_version,
-            )
-            .outerjoin(
-                Employee,
-                and_(Employee.enterprise_id == enterprise, Employee.id == call.employee_id),
-            )
-            .outerjoin(
-                Department,
-                and_(Department.enterprise_id == enterprise, Department.id == call.department_id),
-            )
-            .where(*_scope(enterprise, filters, window))
-        )
+        query = _call_metadata(enterprise).where(*_scope(enterprise, filters, window))
         if filters.status is not None:
             query = query.where(call.status == filters.status)
         if filters.call_id is not None:
@@ -185,6 +157,57 @@ class UsageRepository:
             session, query, filters, call.started_at.desc(), call.call_id.desc()
         )
         return [CallMetadata.model_validate(row) for row in rows], total
+
+    @staticmethod
+    async def linked_call(session: AsyncSession, enterprise: str, request_id: UUID) -> CallMetadata | None:
+        # Count distinct ledger rows within the enterprise, including direct/alternate collisions.
+        query = _call_metadata(enterprise).where(or_(
+            UsageCall.request_id == request_id,
+            UsageCall.denial_request_ids.contains([request_id]),
+        )).limit(2)
+        rows = (await session.execute(query)).mappings().all()
+        if len(rows) != 1:
+            return None
+        # Detail identifies this exact observed link. Ordinary call listings keep the original ID.
+        return CallMetadata.model_validate(dict(rows[0]) | {"request_id": request_id})
+
+
+def _call_metadata(enterprise: str):
+    call = UsageCall
+    return (
+        select(
+            call.call_id,
+            call.request_id,
+            call.queue_wait_ms,
+            call.employee_id,
+            Employee.name.label("employee_name"),
+            call.department_id,
+            Department.name.label("department_name"),
+            call.model_id,
+            call.started_at,
+            call.dispatched,
+            call.status,
+            call.duration_ms,
+            call.error_category,
+            call.input_tokens,
+            call.output_tokens,
+            call.total_tokens,
+            call.usage_status,
+            _confirmed_cost_usd().label("cost_usd"),
+            call.price_version,
+            call.input_usd_per_million,
+            call.output_usd_per_million,
+        )
+        .outerjoin(
+            Employee,
+            and_(Employee.enterprise_id == enterprise, Employee.id == call.employee_id),
+        )
+        .outerjoin(
+            Department,
+            and_(Department.enterprise_id == enterprise, Department.id == call.department_id),
+        )
+        .where(call.enterprise_id == enterprise)
+    )
 
 
 def _trend_analysis_query(
@@ -238,9 +261,15 @@ def _trend_analysis_query(
     return query.order_by(rollup.c.time.asc().nulls_first())
 
 
+def _confirmed_cost_usd():
+    # A conflicting receipt leaves the first estimate stored even while usage is pending.
+    return case((UsageCall.usage_status == "confirmed", UsageCall.cost_usd))
+
+
 def _dispatch_metrics():
     call = UsageCall
     confirmed = call.usage_status == "confirmed"
+    cost = _confirmed_cost_usd()
     return (
         func.count().label("dispatched_calls"),
         func.count().filter(call.status == "completed").label("successful_calls"),
@@ -248,8 +277,8 @@ def _dispatch_metrics():
         func.sum(call.input_tokens).filter(confirmed).label("confirmed_input_tokens"),
         func.sum(call.output_tokens).filter(confirmed).label("confirmed_output_tokens"),
         func.sum(call.total_tokens).filter(confirmed).label("confirmed_tokens"),
-        func.sum(call.cost_usd).label("cost_usd"),
-        func.count().filter(call.cost_usd.is_(None)).label("unpriced_calls"),
+        func.sum(cost).label("cost_usd"),
+        func.count().filter(cost.is_(None)).label("unpriced_calls"),
     )
 
 
@@ -272,10 +301,17 @@ def _scope(enterprise: str, filters: UsageScope, window: UsageWindow):
 
 
 async def _page(session: AsyncSession, query: Select, filters: UsageFilter, *order):
-    total = (await session.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
-    page = await session.execute(
-        query.order_by(*order)
+    # One statement keeps both reads in the same snapshot. The count survives an empty page.
+    totals = select(func.count().label("total")).select_from(query.subquery()).subquery()
+    page = (
+        query.add_columns(func.row_number().over(order_by=order).label("position"))
+        .order_by(*order)
         .offset((filters.page - 1) * filters.page_size)
         .limit(filters.page_size)
+        .subquery()
     )
-    return page.mappings(), total
+    result = await session.execute(
+        select(totals, page).select_from(totals.outerjoin(page, true())).order_by(page.c.position)
+    )
+    rows = result.mappings().all()
+    return [row for row in rows if row["position"] is not None], rows[0]["total"]

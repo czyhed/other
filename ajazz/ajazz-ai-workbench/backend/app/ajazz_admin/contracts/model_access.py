@@ -2,8 +2,14 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 from uuid import UUID
 
+from ajazz_workbench.contracts.model_access import (
+    EmployeeModelAccessMode,
+    GroupModelIds,
+    ModelGroup,
+    ModelIds,
+)
 from ajazz_workbench.contracts.model_policy import AuthorizedModel
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 
 @dataclass(frozen=True)
@@ -12,16 +18,13 @@ class ModelAccessTarget:
     id: UUID
 
 
-ModelId = Annotated[str, StringConstraints(min_length=1, max_length=256)]
-ModelIds = Annotated[list[ModelId], Field(max_length=256)]
-GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-GroupModelIds = Annotated[ModelIds, Field(min_length=1)]
 InactiveReason = Literal[
     "employee_disabled",
     "employee_unverified",
     "department_rule_unavailable",
     "not_in_department",
     "not_in_catalog",
+    "text_not_supported",
     "legacy_grant_missing",
 ]
 
@@ -45,10 +48,14 @@ class DepartmentModelAccess(_AccessView):
 
 class EmployeeModelAccess(_AccessView):
     employee_id: UUID
-    mode: Literal["default", "custom", "group"]
+    mode: EmployeeModelAccessMode
     configured_model_ids: list[str] | None
     enterprise_default_model_ids: list[str]
     department_model_ids: list[str]
+    custom_department_model_ids: list[str]
+    group_department_model_ids: list[str]
+    requires_explicit_restore: bool
+    is_first_login_group: bool
 
 
 class RevisionedModelAccessWrite(BaseModel):
@@ -91,18 +98,32 @@ EmployeeModelAccessWrite = Annotated[
 ]
 
 
-class ModelGroupCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    name: GroupName
+class ModelGroups(BaseModel):
+    items: list[ModelGroup]
+
+
+class FirstLoginDefault(BaseModel):
+    revision: int
+    model_group_id: UUID | None
+    model_ids: GroupModelIds | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, serialize_fields: SerializerFunctionWrapHandler):
+        data = serialize_fields(self)
+        if self.model_ids is None:
+            data.pop("model_ids", None)
+        return data
+
+
+class FirstLoginGroupWrite(RevisionedModelAccessWrite):
+    model_group_id: UUID | None
+
+
+class FirstLoginModelsWrite(RevisionedModelAccessWrite):
     model_ids: GroupModelIds
 
 
-class ModelGroup(ModelGroupCreate):
-    id: UUID
-
-
-class ModelGroups(BaseModel):
-    items: list[ModelGroup]
+FirstLoginDefaultWrite = FirstLoginGroupWrite | FirstLoginModelsWrite
 
 
 class _ErrorCode(BaseModel):
@@ -113,6 +134,13 @@ class _ErrorResponse(BaseModel):
     error: _ErrorCode
 
 
+class RequiredModel(BaseModel):
+    name: str
+    model_id: str | None
+    status: Literal["available", "missing", "ambiguous"]
+
+
 class AdminCatalog(BaseModel):
     items: tuple[AuthorizedModel, ...]
     writes_enabled: bool
+    required_models: tuple[RequiredModel, ...] | None = None

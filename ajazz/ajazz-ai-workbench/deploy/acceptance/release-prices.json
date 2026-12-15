@@ -1,0 +1,4 @@
+[
+  {"model_id":"fixture/release-chat","version":"release-v1","effective_at":"2020-01-01T00:00:00Z","currency":"USD","unit":"per_million_tokens","input_usd_per_million":"2","output_usd_per_million":"4"},
+  {"model_id":"fixture/release-chat","version":"release-v2","effective_at":"2099-01-01T00:00:00Z","currency":"USD","unit":"per_million_tokens","input_usd_per_million":"3","output_usd_per_million":"5"}
+]

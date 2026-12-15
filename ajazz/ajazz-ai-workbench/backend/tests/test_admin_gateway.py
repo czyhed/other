@@ -5,6 +5,7 @@ import json
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
+from ajazz_admin.services import gateway_overview
 from ajazz_workbench.config import get_settings
 from ajazz_workbench.main import api
 from test_admin import client, login
@@ -137,10 +138,14 @@ async def test_no_channels_from_unknown_or_unsafe_sources(monitor):
         assert view["state"] == "unavailable" and view["channels"] == []
 
 
+# Sunday just before UTC midnight is already Monday on the desktop (UTC+8).
+OVERVIEW_NOW = datetime(2026, 1, 4, 23, 59, 59, tzinfo=UTC)
+
+
 def desktop_usage(period, *, zero=False, days_old=0):
     # Sanitized v0.1.5697 shape: window starts at desktop-local midnight, and
     # all 24 hourly buckets are present even when later buckets are still empty.
-    midnight = datetime.now(timezone(timedelta(hours=8))).replace(
+    midnight = OVERVIEW_NOW.astimezone(timezone(timedelta(hours=8))).replace(
         hour=0, minute=0, second=0, microsecond=0
     ) - timedelta(days=days_old)
     n = {"today": 24, "7d": 7, "30d": 30}[period]
@@ -168,7 +173,13 @@ def desktop_usage(period, *, zero=False, days_old=0):
 
 
 @pytest.fixture
-async def desktop(monitor):
+async def desktop(monitor, monkeypatch):
+    class OverviewClock(datetime):
+        @staticmethod
+        def now(tz):
+            return OVERVIEW_NOW.astimezone(tz)
+
+    monkeypatch.setattr(gateway_overview, "datetime", OverviewClock)
     http, configure, _ = monitor
     requests = []
     response = {}
@@ -233,15 +244,14 @@ async def test_verified_window_and_units(desktop, period):
             "since": fixture["since"],
             "read_at": read["read_at"],
             "metrics": metrics,
+            "display_cny": None,
             "pricing": {"currency": "USD", "cost_usd": None, "unpriced_calls": None},
             "series": read["series"],
             "models": [],
             "reason": None,
             "quality": {"success_percent": None, "mean_ttft_ms": None, "timed_calls": None},
         }
-        assert abs(datetime.now(UTC) - datetime.fromisoformat(read["read_at"])) < timedelta(
-            seconds=30
-        )
+        assert datetime.fromisoformat(read["read_at"]) == OVERVIEW_NOW
         assert len(read["series"]) == len(fixture["series"])
         assert read["series"][0] == {
             "time": fixture["since"],
@@ -344,7 +354,7 @@ async def test_pricing_alone_does_not_make_core_usage_available(desktop):
 
 
 def all_usage(days=0, *, weekly=False):
-    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    today = OVERVIEW_NOW.replace(hour=0, minute=0, second=0, microsecond=0)
     start = today - timedelta(days=days)
     if weekly:
         start -= timedelta(days=start.weekday())

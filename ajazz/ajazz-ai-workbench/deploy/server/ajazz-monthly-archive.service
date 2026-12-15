@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify expired AJAZZ usage and audit months
+After=network-online.target remote-fs.target
+
+[Service]
+Type=oneshot
+User=ajazz-archive
+EnvironmentFile=/etc/ajazz/monthly-archive.env
+ExecStart=/opt/ajazz/venv/bin/python -I -m ajazz_workbench.monthly_archive run
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal

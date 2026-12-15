@@ -1,0 +1,14 @@
+{
+  "providers": [
+    {
+      "id": "configured-provider",
+      "name": "REPLACE_WITH_INTERNAL_PROVIDER_LABEL",
+      "chat": "https://provider.example.invalid/v1",
+      "key": "REPLACE_IN_PRIVATE_FILE_ONLY",
+      "models": ["configured-model"],
+      "listOff": true,
+      "passErrors": true
+    }
+  ],
+  "noAutoGroups": true
+}

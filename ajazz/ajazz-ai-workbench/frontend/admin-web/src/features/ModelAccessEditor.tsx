@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminError } from '../api/adminHttp';
 import { inactiveReasons, loadModelAccess, loadModelCatalog, saveModelAccess,
-  type AccessKind, type ModelAccess, type ModelAccessDraft, type ModelCatalog, type ModelGroup } from '../api/modelAccess';
+  assignedGroupName, type AccessKind, type ModelAccess, type ModelAccessDraft, type ModelCatalog, type ModelGroup } from '../api/modelAccess';
 import { DataState } from '../components/DataState';
 import type { FeaturePageProps } from '../shell/page';
 
 type Props = Pick<FeaturePageProps, 'csrf' | 'expire' | 'signal'> & {
-  kind: AccessKind; id: string; name?: string; groups: ModelGroup[];
+  kind: AccessKind; id: string; name?: string; groups: ModelGroup[]; onBusy: (busy: boolean) => void;
 };
 type Catalog = ModelCatalog | 'forbidden' | 'unavailable';
 type Load = {kind: 'loading' | 'forbidden' | 'unavailable' | 'missing'} |
@@ -41,7 +41,7 @@ function ModelIds({title, ids, empty = '无'}: {title: string; ids: string[] | n
   </section>;
 }
 
-export function ModelAccessEditor({kind, id, name, groups, csrf, signal, expire}: Props) {
+export function ModelAccessEditor({kind, id, name, groups, csrf, signal, expire, onBusy}: Props) {
   const [state, setState] = useState<Load>({kind: 'loading'});
   const [outcome, setOutcome] = useState<Outcome>();
   const scope = useRef<AbortSignal>(null);
@@ -87,6 +87,16 @@ export function ModelAccessEditor({kind, id, name, groups, csrf, signal, expire}
     const writeSignal = scope.current;
     if (!writeSignal || writeSignal.aborted || pending.current) return;
     pending.current = true;
+    onBusy(true);
+    try {
+      await saveAndRead(access, draft, writeSignal);
+    } finally {
+      pending.current = false;
+      onBusy(false);
+    }
+  }
+
+  async function saveAndRead(access: ModelAccess, draft: ModelAccessDraft, writeSignal: AbortSignal) {
     setOutcome(undefined);
     try {
       const committed = await saveModelAccess(access, draft, csrf, writeSignal);
@@ -97,8 +107,6 @@ export function ModelAccessEditor({kind, id, name, groups, csrf, signal, expire}
       if (status === 401) { expire(); return; }
       if (status === 403) { setState({kind: 'forbidden'}); return; }
       setOutcome({kind: status === 409 ? 'conflict' : status === 422 ? 'rejected' : 'uncertain'});
-    } finally {
-      pending.current = false;
     }
     if (!writeSignal.aborted) await read(writeSignal);
   }
@@ -121,8 +129,8 @@ function AccessPanel({access, catalog, name, groups, reload, submit}: {
   reload: () => void; submit: (draft: ModelAccessDraft) => void;
 }) {
   const employee = access.kind === 'employee';
-  const group = groups.find(item => item.id === access.model_group_id);
-  const source = access.model_group_id ? `模型分组 · ${group?.name ?? access.model_group_id}` :
+  const restoring = employee && access.requires_explicit_restore;
+  const source = restoring ? '授权缺失，待重新配置' : access.model_group_id ? `模型分组 · ${assignedGroupName(groups, access) ?? access.model_group_id}` :
     access.kind === 'department' ? '部门上限' : access.mode === 'default' ? '使用企业默认' :
     access.configured_model_ids.length ? '个人自定义' : '个人无模型';
   return <section className="workspace-panel" aria-labelledby="model-access-title">
@@ -138,7 +146,7 @@ function AccessPanel({access, catalog, name, groups, reload, submit}: {
     </dl>
     <div className="model-access-summary">
       <ModelIds title="已保存配置" ids={access.configured_model_ids}
-        empty={access.configured_model_ids === null ? '继承企业默认模型授权' : undefined} />
+        empty={restoring ? '首次登录授权缺失，未继承企业默认。' : access.configured_model_ids === null ? '继承企业默认模型授权' : undefined} />
       <ModelIds title="实际生效模型" ids={access.effective_model_ids} />
       {employee && <>
         <ModelIds title="企业默认名单" ids={access.enterprise_default_model_ids} />
@@ -165,12 +173,15 @@ function AccessPanel({access, catalog, name, groups, reload, submit}: {
 function AccessForm({access, catalog, groups, submit}: {
   access: ModelAccess; catalog: ModelCatalog; groups: ModelGroup[]; submit: (draft: ModelAccessDraft) => void;
 }) {
-  const [mode, setMode] = useState(access.model_group_id ? 'group' : access.configured_model_ids === null ? 'default' : 'custom');
+  const restoring = access.kind === 'employee' && access.requires_explicit_restore;
+  const [mode, setMode] = useState<'group' | 'default' | 'custom' | null>(restoring ? null :
+    access.model_group_id ? 'group' : access.configured_model_ids === null ? 'default' : 'custom');
   const [groupId, setGroupId] = useState(access.model_group_id ?? '');
   const [selected, setSelected] = useState(access.configured_model_ids ?? []);
   const [saving, setSaving] = useState(false);
   const employee = access.kind === 'employee';
-  const eligible = catalog.items.filter(model => access.kind === 'department' || access.department_model_ids.includes(model.id));
+  const ceiling = !employee ? null : mode === 'group' ? access.group_department_model_ids : access.custom_department_model_ids;
+  const eligible = catalog.items.filter(model => !ceiling || ceiling.includes(model.id));
   const eligibleIds = new Set(eligible.map(model => model.id));
   const outside = (access.configured_model_ids ?? []).filter(id => !eligibleIds.has(id));
   const group = groups.find(item => item.id === groupId);
@@ -178,9 +189,9 @@ function AccessForm({access, catalog, groups, submit}: {
   const hasBlocked = mode === 'custom' && selected.some(id => !eligibleIds.has(id));
   const tooMany = mode === 'custom' && selected.length > 256;
   const changed = mode === 'group' ? Boolean(group && group.id !== access.model_group_id &&
-    group.model_ids.every(id => eligibleIds.has(id))) : Boolean(access.model_group_id) ||
+    group.model_ids.every(id => eligibleIds.has(id))) : restoring || Boolean(access.model_group_id) ||
     !sameModels(mode === 'default' ? null : selected, access.configured_model_ids);
-  const canSave = !saving && !hasBlocked && !tooMany && changed;
+  const canSave = mode !== null && !saving && !hasBlocked && !tooMany && changed;
   const toggle = (id: string, checked: boolean) => setSelected(list => checked ? [...list, id] : list.filter(model => model !== id));
 
   return <form aria-label={employee ? '编辑员工授权' : '编辑部门授权'} onSubmit={event => {
@@ -196,7 +207,10 @@ function AccessForm({access, catalog, groups, submit}: {
       {(groups.length > 0 || access.model_group_id) && <label><input type="radio" name="accessMode" value="group"
         checked={mode === 'group'} onChange={() => setMode('group')} />使用模型分组</label>}
     </fieldset>}
-    {mode === 'custom' ? <fieldset disabled={saving}>
+    {employee && ceiling && !sameModels(ceiling, access.department_model_ids) &&
+      <ModelIds title="待保存方式的部门上限" ids={ceiling} />}
+    {mode === null ? <p>请核对后选择授权方式并保存，系统不会自动恢复权限。</p> :
+      mode === 'custom' ? <fieldset disabled={saving}>
       <legend>{employee ? '待保存的个人模型' : '待保存的部门模型上限'}</legend>
       <p>{employee ? '可选范围由当前目录和所属部门决定。自定义空名单表示个人无模型。' :
         '部门名单限定所属员工可用的模型范围。'}</p>
@@ -219,7 +233,7 @@ function AccessForm({access, catalog, groups, submit}: {
       <legend>选择模型分组</legend>
       <label className="workspace-select">模型分组<select name="modelGroupId" value={groupId} onChange={event => setGroupId(event.target.value)}>
         <option value="">请选择分组</option>
-        {groupId && !group && <option value={groupId}>当前分组暂不可读</option>}
+        {groupId && !group && <option value={groupId} disabled>{assignedGroupName(groups, access) ?? '当前分组暂不可读'}</option>}
         {groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       {group && <ModelIds title="分组模型" ids={group.model_ids} />}

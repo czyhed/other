@@ -13,14 +13,14 @@ from ajazz_workbench.api.routes import workbench_auth
 from ajazz_workbench.cache import get_redis_client
 from ajazz_workbench.config import Settings, get_settings
 from ajazz_workbench.db import get_db_session
-from ajazz_workbench.dingtalk import VerifiedEmployee
+from ajazz_workbench.dingtalk import VerifiedDepartment, VerifiedEmployee
 from ajazz_workbench.main import api, app
-from ajazz_workbench.models import Department, Employee, EmploymentStatus
+from ajazz_workbench.models import AdminAccount, Department, Employee, EmploymentStatus
 from ajazz_workbench.repositories import roster
 from redis.asyncio import Redis
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from test_auth_local_services import scan
+from test_auth_local_services import scan_profile
 
 ORIGIN = "https://admin.invalid"
 URL = ORIGIN + "/api/admin/"
@@ -49,8 +49,8 @@ def configured(value):
     return lambda: value
 
 
-def client():
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=URL)
+def client(peer="127.0.0.1"):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=(peer, 123)), base_url=URL)
 
 
 async def login(http, *, password=PASSWORD, origin=ORIGIN, username=USER):
@@ -119,46 +119,137 @@ async def deployment(monkeypatch):
         yield cfg, other, sessions
     finally:
         async with sessions.begin() as session:
-            for model in (EnterpriseIdentity, Employee, Department):
+            for model in (AdminAccount, EnterpriseIdentity, Employee, Department):
                 await session.execute(delete(model).where(model.enterprise_id.in_([corp, other])))
         await redis.aclose()
         await engine.dispose()
 
 
-async def test_workbench_scan_appears_in_the_admin_roster_once(deployment, monkeypatch):
-    cfg, _, _ = deployment
-    production = cfg.model_copy(update={"app_env": "production"})
-    monkeypatch.setitem(api.dependency_overrides, get_settings, configured(production))
+async def test_workbench_scan_appears_in_the_admin_roster_and_keeps_manual_transfer(
+    deployment, monkeypatch
+):
+    cfg, other, sessions = deployment
+    cfg = cfg.model_copy(update={"app_env": "production"})
+    monkeypatch.setitem(api.dependency_overrides, get_settings, configured(cfg))
+    async with sessions.begin() as db:
+        # Only the company and external ID identify the mapping, even across a rename.
+        mapped = Department(enterprise_id=cfg.dingtalk_corp_id, external_id="901", name="原质检部")
+        same_name = Department(enterprise_id=cfg.dingtalk_corp_id, external_id="902", name="质检部")
+        manual = Department(enterprise_id=cfg.dingtalk_corp_id, external_id="manual", name="客服部")
+        foreign = Department(enterprise_id=other, external_id="901", name="外企部门")
+        db.add_all([same_name, mapped, manual, foreign])
+        await db.flush()
+
+    department = VerifiedDepartment("901", "质检部")
 
     class OfflineDirectory:
         def authorization_url(self, state):
             return "https://directory.invalid/?state=" + state
 
         async def employee_identity(self, code):
-            return VerifiedEmployee(cfg.dingtalk_corp_id, "stable-test-employee", "扫码验收员工")
+            return VerifiedEmployee(
+                cfg.dingtalk_corp_id, "stable-test-employee", "扫码验收员工", department,
+            )
 
     monkeypatch.setitem(api.dependency_overrides, workbench_auth.get_provider, OfflineDirectory)
     async with client() as admin, httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url=ORIGIN + "/api/workbench/"
     ) as desktop:
-        assert (await login(admin)).status_code == 200
+        auth = await login(admin)
+        assert auth.status_code == 200
         assert (await admin.get("employees")).json() == {"items": [], "total": 0}
-        profiles = []
-        for _ in range(2):
-            exchange = await desktop.post("auth/exchange", json=await scan(desktop))
-            assert exchange.status_code == 200
-            headers = {"Authorization": "Bearer " + exchange.json()["access_token"]}
-            profile_response = await desktop.get("me", headers=headers)
-            assert profile_response.status_code == 200
-            profile = profile_response.json()
-            refreshed = (await admin.get("employees")).json()
-            assert refreshed["total"] == 1
-            (employee,) = refreshed["items"]
-            assert employee["id"] == profile["id"]
-            assert employee["department"] == "待分配"
-            assert employee["verification_status"] == "verified"
-            profiles.append(profile)
-        assert profiles[0] == profiles[1]
+        first = await scan_profile(desktop)
+        refreshed = (await admin.get("employees")).json()
+        assert refreshed["total"] == 1
+        (employee,) = refreshed["items"]
+        assert employee["id"] == first["id"] == first["workspace_id"]
+        assert (employee["department_id"], employee["department"], employee["verification_status"]) == (
+            str(mapped.id), "质检部", "verified",
+        )
+
+        department = VerifiedDepartment("901", "质量管理部")
+        assert await scan_profile(desktop) == first | {"department": "质量管理部"}
+        assert (await admin.get("employees")).json()["items"] == [
+            employee | {"department": "质量管理部"}
+        ]
+
+        change = await admin.patch(
+            "employees/" + employee["id"],
+            headers={"Origin": ORIGIN, "X-CSRF-Token": auth.json()["csrf_token"]},
+            json={"department_id": str(manual.id)},
+        )
+        assert change.status_code == 200
+        expected = employee | {"department_id": str(manual.id), "department": "客服部"}
+        assert change.json() == expected
+        assert await scan_profile(desktop) == first | {"department": "客服部"}
+
+        department = VerifiedDepartment("903", "未映射部门")
+        assert await scan_profile(desktop) == first | {"department": "客服部"}
+        assert (await admin.get("employees")).json() == {"items": [expected], "total": 1}
+        departments = (await admin.get("departments")).json()["items"]
+        assert {row["id"]: row["name"] for row in departments} == {
+            str(mapped.id): "质量管理部", str(same_name.id): "质检部", str(manual.id): "客服部",
+        }
+
+    monkeypatch.setitem(api.dependency_overrides, get_settings, configured(settings(other)))
+    async with client() as other_admin:
+        assert (await login(other_admin)).status_code == 200
+        assert (await other_admin.get("departments")).json()["items"] == [
+            {"id": str(foreign.id), "name": "外企部门", "source": "dingtalk"}
+        ]
+
+
+async def test_create_local_department_keeps_dingtalk_namesakes_and_members(deployment, monkeypatch):
+    cfg, other, sessions = deployment
+    async with sessions.begin() as db:
+        mapped = Department(enterprise_id=cfg.dingtalk_corp_id, external_id="901", name="质检部")
+        db.add(mapped)
+        await db.flush()
+        db.add(
+            Employee(
+                enterprise_id=cfg.dingtalk_corp_id,
+                name="测试员工",
+                status=EmploymentStatus.ACTIVE,
+                department_id=mapped.id,
+            )
+        )
+
+    async with client() as admin:
+        auth = await login(admin)
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": auth.json()["csrf_token"]}
+        before = (await admin.get("employees")).json()
+        assert before["items"][0]["department_id"] == str(mapped.id)
+        payload = {"name": " 质检部 "}
+        denied = await admin.post("departments", json=payload, headers={"Origin": ORIGIN})
+        assert denied.status_code == 403
+        for invalid in [
+            {"name": " "},
+            {"name": "待分配"},
+            {"name": "x" * 129},
+            {"name": "x\ny"},
+            payload | {"external_id": "901"},
+            payload | {"enterprise_id": other},
+        ]:
+            assert (await admin.post("departments", json=invalid, headers=headers)).status_code == 422
+        result = await admin.post("departments", json=payload, headers=headers)
+        assert result.status_code == 201
+        local = result.json()
+        assert local == {"id": local["id"], "name": "质检部", "source": "local"}
+        assert local["id"] != str(mapped.id)
+        duplicate = await admin.post("departments", json={"name": "质检部"}, headers=headers)
+        assert duplicate.status_code == 409
+        assert duplicate.json()["error"]["code"] == "department_name_conflict"
+        items = (await admin.get("departments")).json()["items"]
+        assert len(items) == 2 and local in items
+        assert {"id": str(mapped.id), "name": "质检部", "source": "dingtalk"} in items
+        assert (await admin.get("employees")).json() == before
+
+    monkeypatch.setitem(api.dependency_overrides, get_settings, configured(settings(other)))
+    async with client() as admin:
+        auth = await login(admin)
+        headers = {"Origin": ORIGIN, "X-CSRF-Token": auth.json()["csrf_token"]}
+        assert (await admin.get("departments")).json() == {"items": []}
+        assert (await admin.post("departments", json=payload, headers=headers)).status_code == 201
 
 
 async def test_admin_session_csrf_revocation_and_logout(deployment, monkeypatch):
@@ -245,7 +336,7 @@ async def test_roster_contract_before_after(deployment, monkeypatch, caplog):
             assert result.status_code == 200
             headers = {"Origin": ORIGIN, "X-CSRF-Token": result.json()["csrf_token"]}
             assert (await http.get("departments")).json() == {
-                "items": [{"id": str(own.id), "name": own.name}]
+                "items": [{"id": str(own.id), "name": own.name, "source": "unknown"}]
             }
             assert (await http.get("employees")).json() == {"items": [], "total": 0}
 

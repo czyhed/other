@@ -9,20 +9,19 @@ export const routes = {
   models: {path: '/models', label: '模型管理'},
   gateway: {path: '/gateway', label: '网关治理'},
   skills: {path: '/skills', label: 'Skill 管理'},
-  adminAccounts: {path: '/settings/accounts', label: '系统管理'},
+  settings: {path: '/settings', label: '系统设置'},
 };
 export type RouteKey = keyof typeof routes;
 
-type Menu = {label: string; icon: IconName; routes: readonly [RouteKey, ...RouteKey[]]; superadminOnly?: true};
+type MenuLink = {route: RouteKey; icon: IconName};
+type Menu = MenuLink & {children?: readonly MenuLink[]; superadminOnly?: true};
 export const menus: readonly Menu[] = [
-  {label: '平台概览', icon: 'activity', routes: ['operations']},
-  {label: '用量详情', icon: 'grid', routes: ['usage']},
-  {label: '调用日志', icon: 'file', routes: ['calls']},
-  {label: '权限管理', icon: 'users', routes: ['employees']},
-  {label: '模型管理', icon: 'activity', routes: ['models']},
-  {label: '网关治理', icon: 'network', routes: ['gateway']},
-  {label: 'Skill 管理', icon: 'plus', routes: ['skills']},
-  {label: '系统管理', icon: 'settings', routes: ['adminAccounts'], superadminOnly: true},
+  {route: 'operations', icon: 'activity', children: [{route: 'usage', icon: 'chart'}, {route: 'calls', icon: 'file'}]},
+  {route: 'employees', icon: 'users'},
+  {route: 'models', icon: 'activity'},
+  {route: 'gateway', icon: 'network'},
+  {route: 'skills', icon: 'plus'},
+  {route: 'settings', icon: 'settings', superadminOnly: true},
 ];
 
 const routeKeys = Object.keys(routes) as RouteKey[];
@@ -43,7 +42,7 @@ const readHash = () => window.location.hash;
 export function useAdminRoute() {
   const hash = useSyncExternalStore(subscribe, readHash);
   const [path, query] = hash.slice(1).split(/\?(.*)/s, 2);
-  const key = (path === '/settings' ? 'adminAccounts' : routeKeys.find(key => routes[key].path === path)) ?? 'operations';
+  const key = (path === '/settings/accounts' || path === '/settings/audit') ? 'settings' : routeKeys.find(key => routes[key].path === path) ?? 'operations';
   const employeeId = new URLSearchParams(query).get('employeeId')?.trim() || undefined;
   return {key, employeeId, hash};
 }

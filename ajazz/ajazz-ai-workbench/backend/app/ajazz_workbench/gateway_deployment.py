@@ -12,12 +12,14 @@ import os
 import re
 import stat
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from ajazz_workbench import audit_management
+from ajazz_workbench.audit import AuditSettings, event, stage
 from ajazz_workbench.config import GatewayConfig, Settings, get_settings
 from ajazz_workbench.repositories.model_access import access_key
 
@@ -154,6 +156,7 @@ def _gateway_config(policy: DeploymentPolicy) -> GatewayConfig:
             version=policy.version,
             employee_models=policy.employee_models,
             deployment_digest=policy.digest,
+            explicit_department_ids=frozenset(policy.departments),
             verified_default_models=frozenset(policy.verified_employee_default.model_ids)
             if policy.verified_employee_default
             else frozenset(),
@@ -305,6 +308,26 @@ return 'published'
 
 
 async def publish(settings: Settings, ledger: Redis, *, actor: str) -> str:
+    record = None
+    if AuditSettings().audit_enabled:
+        action = "publish_gateway_policy"
+        enterprise = settings.dingtalk_corp_id
+        record = event(
+            None, enterprise, action,
+            actor="system", role="system", source="system", result="attempt",
+            resource=audit_management.config_target(enterprise, action), operation_id=uuid4(),
+        )
+        await stage(ledger, record)
+    try:
+        return await _publish(settings, ledger, actor, record)
+    except DeploymentUnavailable:
+        # Validation and CAS refusals are definitive. A lost Redis reply remains an open attempt.
+        if record:
+            await stage(ledger, audit_management.outcome(record, "failure"))
+        raise
+
+
+async def _publish(settings, ledger, actor, record):
     if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,100}", actor):
         raise DeploymentUnavailable()
     prefix = namespace(settings)
@@ -312,9 +335,9 @@ async def publish(settings: Settings, ledger: Redis, *, actor: str) -> str:
     policy = load_deployment(settings)
     # Validate the credential for this exact document before making it effective.
     _gateway_config(policy)
-    result = await ledger.eval(
-        _PUBLISH, 1, access_key(prefix), prefix, policy.published_document(), policy.digest,
-        actor, previous,
+    result = await audit_management.evaluate(
+        ledger, _PUBLISH, 1, access_key(prefix), prefix, policy.published_document(), policy.digest,
+        actor, previous, record=record,
     )
     if result not in {"published", "unchanged"}:
         raise DeploymentUnavailable()

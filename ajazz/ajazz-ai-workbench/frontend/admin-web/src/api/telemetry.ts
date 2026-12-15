@@ -17,6 +17,7 @@ export type Overview = Reading & {
   metrics: SeriesValues & {errors: number | null};
   series: SeriesRow[];
   models?: ModelAggregate[];
+  display_cny?: {rate: number | null; stale: boolean} | null;
   pricing?: (CostValues & {currency: 'USD'}) | null;
   quality?: {success_percent?: number | null; mean_ttft_ms?: number | null; timed_calls?: number | null} | null;
 };
@@ -26,6 +27,10 @@ const record = (value: unknown): value is Record<string, unknown> => typeof valu
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const count = (value: unknown) => value === null || (Number.isSafeInteger(value) && Number(value) >= 0);
 const cost = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
+function displayCny(value: unknown) {
+  return value == null || (record(value) && typeof value.stale === 'boolean' && (value.rate === null ||
+    (typeof value.rate === 'number' && value.rate > 0 && value.rate < 2 ** 53)));
+}
 function pricing(value: unknown) {
   return value == null || (record(value) && value.currency === 'USD' && cost(value.cost_usd) && count(value.unpriced_calls));
 }
@@ -49,7 +54,7 @@ function isOverview(value: unknown, period: Period): value is Overview {
   return reading(value) && value.period === period &&
     (value.bucket === 'hour' || value.bucket === 'day' || value.bucket === 'week' || value.bucket === null) &&
     (value.since === null || timestamp(value.since)) && record(value.metrics) && count(value.metrics.errors) && values(value.metrics) &&
-    pricing(value.pricing) && Array.isArray(value.series) && value.series.every(seriesRow) &&
+    displayCny(value.display_cny) && pricing(value.pricing) && Array.isArray(value.series) && value.series.every(seriesRow) &&
     (value.models === undefined || (Array.isArray(value.models) && value.models.every(modelAggregate)));
 }
 function isGateway(value: unknown): value is Gateway {

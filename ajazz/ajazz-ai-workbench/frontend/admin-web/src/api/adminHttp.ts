@@ -44,7 +44,8 @@ const readToken = (response: Response) => response.json().then(csrfToken);
 export async function verifySession(signal: AbortSignal) {
   const data = await adminRequest('auth/me', {signal}).then(response => response.json());
   // Only this endpoint can confirm access to account management. Legacy sessions can use business pages.
-  return {csrf: csrfToken(data), isSuperadmin: data.role === 'superadmin'};
+  return {csrf: csrfToken(data), isSuperadmin: data.role === 'superadmin',
+    canManageSkills: data.role === 'admin' || data.role === 'superadmin'};
 }
 
 export const sessionToken = (signal?: AbortSignal) => adminRequest('auth/me', {signal}).then(readToken);

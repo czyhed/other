@@ -3,10 +3,13 @@
 import asyncio
 import json
 import os
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from ajazz_workbench.auth_store import EMPLOYEE_SESSION_TTL, TicketStore
+from ajazz_workbench.gateway_deployment import publish
 from ajazz_workbench.models import Employee
+from ajazz_workbench.repositories.roster import ensure_employee
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,6 +69,98 @@ async def permitted(services, magpie, monkeypatch):
         finally:
             async for item in ledger.scan_iter(match=f"gateway-test:{corp}:*"):
                 await ledger.delete(item)
+
+
+@pytest.fixture
+async def govern(deployed):
+    _, _, _, ledger, prefix, *_ = deployed
+
+    async def save(*, revision=1, terms=(), fields=("message", "system", "tool"), **protection):
+        policy = {
+            "revision": revision,
+            "redaction": {
+                "enabled": True, "fields": fields, "kinds": ["email"], "replacement": "[hidden]",
+            },
+            "glossary": {"enabled": True, "name": "test.txt", "terms": terms} if terms else None,
+            "protection": {
+                "requests_per_minute": None, "timeout_seconds": None, "connect_retries": 0,
+                **protection,
+            },
+        }
+        await ledger.hset(
+            f"{prefix}:governance", mapping={"revision": revision, "policy": json.dumps(policy)}
+        )
+
+    return save
+
+
+@pytest.mark.parametrize("change", ["first-save", "update", "corrupt"])
+async def test_governance_must_be_readable_and_current_at_reservation(
+    deployed, govern, monkeypatch, change,
+):
+    from ajazz_workbench import gateway_calls
+
+    client, headers, calls, ledger, prefix, _, _, document = deployed
+    if change == "corrupt":
+        await ledger.hset(f"{prefix}:governance", mapping={"revision": "1", "policy": "{"})
+    else:
+        if change == "update":
+            await govern()
+        original = Redis.eval
+
+        async def race(redis, script, *args):
+            if script == gateway_calls._RESERVE:
+                await govern(revision=2 if change == "update" else 1, terms=["synthetic-private"])
+            return await original(redis, script, *args)
+
+        monkeypatch.setattr(Redis, "eval", race)
+    request = call()
+    request["model_policy_version"] = document["version"]
+    del request["redaction_policy_version"]
+    response = await client.post("gateway/calls", headers=headers, json=request)
+    assert response.status_code == (503 if change == "corrupt" else 409), response.text
+    assert not [row for row in calls if row[0] == "POST"]
+    department = next(iter(document["departments"]))
+    assert await ledger.hget(f"{prefix}:department:{department}", "available_calls") == "1"
+    assert not await ledger.exists(f"{prefix}:call:{request['call_id']}")
+
+
+async def test_governance_concurrent_buckets_are_per_employee_not_department(deployed, services, govern):
+    client, desktop, calls, ledger, prefix, settings, path, document = deployed
+    engine, enterprise = services
+    department = next(iter(document["departments"]))
+    async with AsyncSession(engine) as session:
+        other, _ = await ensure_employee(
+            session, enterprise_id=enterprise, stable_user_id="other-verified",
+            name="Other employee", department_id=UUID(department), verified=True,
+        )
+        await session.commit()
+    handle = await TicketStore(ledger, enterprise).issue(
+        "session", {"uid": "other-verified", "employee": str(other.employee_id)}, EMPLOYEE_SESSION_TTL,
+    )
+    document["version"] = "two-employees"
+    document["employee_models"][str(other.employee_id)] = ["fixture/employee-chat"]
+    document["departments"][department]["call_limit"] = None
+    path.write_text(json.dumps(document))
+    await publish(settings, ledger, actor="fixture-operator")
+    await govern(requests_per_minute=1, fields=["message"])
+
+    async def ask(headers):
+        request = call()
+        request["model_policy_version"] = document["version"]
+        del request["redaction_policy_version"]
+        request["payload"]["prompt"] = "employee@example.org"
+        return await client.post("gateway/calls", headers=headers, json=request)
+
+    replies = await asyncio.gather(
+        ask(desktop), ask(desktop), ask(desktop), ask({"Authorization": "Bearer " + handle}),
+    )
+    assert sorted(r.status_code for r in replies[:3]) == [200, 429, 429]
+    assert replies[3].status_code == 200, replies[3].text
+    assert await ledger.hget(f"{prefix}:department:{department}", "used_calls") == "2"
+    assert [r[3]["messages"][0]["content"] for r in calls if r[0] == "POST"] == [
+        "note [REDACTED]\n\n[hidden]",
+    ] * 2
 
 
 async def test_only_redacted_task_content_reaches_the_gateway(permitted):

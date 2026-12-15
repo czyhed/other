@@ -1,3 +1,16 @@
+.roster-card .filter-row {
+  margin-block: 0 14px;
+}
+
+.roster-card .filter-row label {
+  width: min(100%, 240px);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.roster-card .filter-row :is(input, select) {
+  min-width: 0;
+}
+
 .roster-details {
   box-sizing: border-box;
   width: min(480px, calc(100% - 32px));

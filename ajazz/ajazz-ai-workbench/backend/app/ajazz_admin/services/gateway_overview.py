@@ -1,4 +1,4 @@
-"""Dedicated desktop monitor views. Unknown data is never silently treated as zero."""
+"""Dedicated Magpie monitor views. Unknown data is never silently treated as zero."""
 
 import asyncio
 import re
@@ -9,14 +9,19 @@ from ajazz_workbench.config import Settings
 
 from ajazz_admin.adapters.magpie_admin import (
     MonitorUnavailable,
+    NativeReader,
     channel_models,
     dedicated_origin,
     usage,
+    via_socket,
+    web_read,
 )
+from ajazz_admin.adapters.monitor_socket import projected
 from ajazz_admin.contracts.gateway_overview import (
     JS_NUMBER_LIMIT,
     Channel,
     Channels,
+    DisplayCny,
     Metrics,
     ModelUsage,
     Overview,
@@ -37,6 +42,11 @@ async def _verified_channels(cfg: Settings) -> tuple[dict[str, list[str]], bool]
 
 
 async def read_channels(cfg: Settings, enterprise: str) -> Channels:
+    if via_socket(cfg):
+        try:
+            return await projected(cfg, enterprise, "channels", {}, Channels)
+        except MonitorUnavailable as exc:
+            return Channels(reason=str(exc))
     if not dedicated_origin(cfg, enterprise):
         return Channels(reason="scope_unverified")
     verified, complete = await _verified_channels(cfg)
@@ -199,20 +209,24 @@ def _overview(data: dict, period: Period, now: datetime) -> Overview:
     )
 
 
-def _model_usage(rows: list, verified: dict[str, list[str]]) -> list[ModelUsage]:
+def _model_usage(rows: list, verified: dict[str, list[str]]) -> tuple[list[ModelUsage], bool]:
     # Use IDs from the static mapping. Raw group IDs and metadata never leave this view.
     pairs = {(provider, model): model for provider, models in verified.items() for model in models}
     groups: dict[str, list[dict[str, int | float | None]]] = {}
     seen: set[tuple[str, str, str]] = set()
     ambiguous: set[str] = set()
+    attributable = True
     for row in rows:
         if not isinstance(row, dict):
+            attributable = False
             continue
         provider, model, host = row.get("provider"), row.get("model"), row.get("host", "")
         if not all(isinstance(v, str) for v in (provider, model, host)):
+            attributable = False
             continue
         public_id = pairs.get((provider, model))
         if public_id is None:
+            attributable = False
             continue
         # Magpie can split the same provider/model across hosts, each with its own totals.
         key = (provider, model, host)
@@ -235,17 +249,49 @@ def _model_usage(rows: list, verified: dict[str, list[str]]) -> list[ModelUsage]
             else:
                 totals[field] = _counter(sum(values))
         models.append(ModelUsage(id=public_id, **totals))
-    return models
+    return models, attributable and not ambiguous
+
+
+async def _display_cny(cfg: NativeReader, enterprise: str) -> DisplayCny | None:
+    # Leave time for the socket response even if the optional preference read stalls.
+    try:
+        async with asyncio.timeout(0.5):
+            prefs = await web_read(cfg, enterprise, "settings", {}, 2**20)
+    except (MonitorUnavailable, TimeoutError):
+        return None
+    unit = prefs.get("currency")
+    if unit == "provider":
+        unit = prefs.get("totalCurrency")
+    if unit != "cny":
+        return None
+    fx = prefs.get("fx")
+    if not isinstance(fx, dict):
+        fx = {}
+    return DisplayCny(rate=_cost(fx.get("rate")) or None, stale=fx.get("stale") is True)
 
 
 async def read_overview(cfg: Settings, enterprise: str, period: Period) -> Overview:
     try:
+        if via_socket(cfg):
+            return await projected(cfg, enterprise, "overview", {"period": period}, Overview)
         data = await usage(cfg, enterprise, period)
         view = _overview(data, period, datetime.now(UTC))
+        if isinstance(cfg, NativeReader) and view.state != "unavailable":
+            view.display_cny = await _display_cny(cfg, enterprise)
         if isinstance(rows := data.get("models"), list) and rows:
-            verified, _ = await _verified_channels(cfg)
+            verified, complete = await _verified_channels(cfg)
             if verified:
-                view.models = _model_usage(rows, verified)
+                view.models, attributable = _model_usage(rows, verified)
+                # read_at is our clock, not proof of the exclusive source cutoff.
+                until = _timestamp(data.get("until_exclusive"))
+                # A truncated or top-N breakdown is not evidence for a whole model.
+                calls = [m.calls for m in view.models]
+                if (
+                    complete and attributable and until and None not in calls
+                    and sum(calls) == view.metrics.calls
+                    and datetime.fromisoformat(view.since) < until <= view.read_at
+                ):
+                    view.verified_until_exclusive = until
         return view
     except MonitorUnavailable as exc:
         reason = str(exc)

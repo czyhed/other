@@ -10,16 +10,19 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import monotonic_ns
 from typing import Literal, Self
-from uuid import NAMESPACE_OID, UUID, uuid5
+from uuid import NAMESPACE_OID, UUID, uuid4, uuid5
 
 import anyio
+from fastapi import Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from starlette.types import Send
 
+from ajazz_workbench.audit import observe
 from ajazz_workbench.config import GatewayConfig, Settings
+from ajazz_workbench.contracts.gateway_governance import GovernancePolicy, TextField
 from ajazz_workbench.contracts.gateway_v1 import (
     GatewayRequestV1,
     GatewayResponseV1,
@@ -36,8 +39,10 @@ from ajazz_workbench.contracts.usage import (
 )
 from ajazz_workbench.effective_gateway_policy import EffectivePolicy
 from ajazz_workbench.gateway_deployment import DeploymentUnavailable, gateway_config, namespace
+from ajazz_workbench.gateway_governance import apply_text
 from ajazz_workbench.magpie_stream import stream_text
 from ajazz_workbench.model_policy import ModelTestError, dispatch_test_text, employee_model_policy
+from ajazz_workbench.repositories.gateway_governance import policy_key, read_policy
 from ajazz_workbench.repositories.model_access import access_key
 from ajazz_workbench.repositories.roster import RosterEntry
 from ajazz_workbench.services.usage_events import UsageRecorder
@@ -100,6 +105,9 @@ class InferenceStreamResponse(StreamingResponse):
 # Compare the authorization and redaction inputs used to prepare this call before
 # spending quota. Edits to other employees or departments leave these inputs intact.
 _RESERVE = """
+local revision = redis.call('HGET', KEYS[6], 'revision')
+if not revision and redis.call('EXISTS', KEYS[6]) == 0 then revision = '0' end
+if revision ~= ARGV[11] then return 'policy_changed' end
 if ARGV[8] ~= '' then
     if redis.call('GET',KEYS[4]) ~= ARGV[8] then return 'policy_changed' end
     if (redis.call('HGET',KEYS[5],'employee:'..ARGV[3]) or '') ~= ARGV[9] or
@@ -114,10 +122,16 @@ end
 if redis.call('EXISTS',KEYS[2]) ~= 0 then return 'duplicate_call' end
 local budget=redis.call('HGET',KEYS[1],'available_calls')
 if budget~='unlimited' and (not budget or not string.match(budget,'^[1-9][0-9]*$')) then return 'quota_denied' end
+local rpm = tonumber(ARGV[12])
+if rpm > 0 then
+    if tonumber(redis.call('GET', KEYS[7]) or '0') >= rpm then return 'rate_limited' end
+    if redis.call('INCR', KEYS[7]) == 1 then redis.call('EXPIRE', KEYS[7], 60) end
+end
 redis.call('HINCRBY',KEYS[1],'used_calls',1)
 if budget~='unlimited' then redis.call('HINCRBY',KEYS[1],'available_calls',-1) end
 redis.call('HSET',KEYS[2],'department_id',ARGV[2],'employee_id',ARGV[3],'task_id',ARGV[4],
            'policy_version',ARGV[5],'redaction_version',ARGV[6],'model_id',ARGV[7],
+           'governance_revision',revision,
            'state','pending','usage_status','unknown','fee_status','unknown')
 return 'reserved'
 """
@@ -126,6 +140,8 @@ return 'reserved'
 @dataclass(repr=False)
 class CallUsage:
     recorder: UsageRecorder
+    ledger: Redis
+    request: Request
     event: UsageEvent | None
     started_ns: int
     price_schedule: tuple[ScheduledUsagePrice, ...]
@@ -136,10 +152,15 @@ class CallUsage:
 
     @classmethod
     def for_employee(
-        cls, settings: Settings, employee: RosterEntry, redis: Redis, call_id: UUID,
+        cls, settings: Settings, employee: RosterEntry, redis: Redis, call_id: UUID, request: Request,
     ) -> Self:
+        # The client may reuse its trace header for distinct inference requests.
+        request_id = uuid4()
+        request.state.request_id = str(request_id)
         try:
             event = UsageEvent(
+                schema_version=2,
+                request_id=request_id,
                 enterprise_id=settings.dingtalk_corp_id,
                 call_id=call_id,
                 employee_id=employee.employee_id,
@@ -152,7 +173,8 @@ class CallUsage:
         except ValidationError:
             _LOG.warning("usage_event_write_failed reason=invalid_identity_metadata")
             event = None
-        return cls(UsageRecorder(redis), event, monotonic_ns(), settings.usage_price_schedule)
+        recorder = UsageRecorder(redis, versioned=settings.usage_versioned_events_enabled)
+        return cls(recorder, redis, request, event, monotonic_ns(), settings.usage_price_schedule)
 
     def identify_model(self, model_id: str) -> None:
         if self.event is not None:
@@ -165,19 +187,28 @@ class CallUsage:
             "quota_denied": "quota_rejected",
             "redaction_not_confirmed": "redaction_rejected",
         }.get(code, "admission_rejected")
-        call_id = self.event.call_id
-        if client_call_id:
-            # Admission has not claimed this client ID. A later retry can still use it.
-            call_id = uuid5(NAMESPACE_OID, f"ajazz gateway rejection:{self.event.employee_id}:{call_id}")
         fields = self.event.model_dump()
+        if client_call_id:
+            # Repeated denials share one employee usage row. A later admission keeps the client ID.
+            call_id = uuid5(NAMESPACE_OID, f"ajazz gateway rejection:{self.event.employee_id}:{self.event.call_id}")
+            request_id = uuid5(self.event.denial_outcome_id(call_id, error), code)
+            fields.update(call_id=call_id, request_id=request_id)
+            self.request.state.request_id = str(request_id)
         fields.update(
-            call_id=call_id,
             dispatched=False,
             status="rejected",
             duration_ms=(monotonic_ns() - self.started_ns) // 1_000_000,
             error_category=error,
         )
-        await self.recorder.emit(UsageEvent(**fields))
+        await self.record_outcome(UsageEvent(**fields))
+
+    async def record_outcome(self, event: UsageEvent) -> None:
+        await self.recorder.emit(event)
+        await observe(
+            self.ledger, self.request, event.enterprise_id, "model_call",
+            actor=getattr(self.request.state, "verified_dingtalk_id", None), role="employee", source="dingtalk",
+            resource=event.model_id, result=event.status, created_at=event.started_at,
+        )
 
     def mark_dispatched(self) -> None:
         # Start the write at the transport attempt without delaying the model request.
@@ -226,7 +257,7 @@ class CallUsage:
         if self.event is None or self._dispatch is None or self._settled:
             return
         self._settled = True
-        fields = self.event.model_dump()
+        fields = self.event.model_dump(exclude={"event_id"})
         fields.update(
             status=status,
             duration_ms=(monotonic_ns() - self.started_ns) // 1_000_000,
@@ -244,7 +275,7 @@ class CallUsage:
             )
         with anyio.CancelScope(shield=True):
             await self._dispatch
-            await self.recorder.emit(UsageEvent(**fields))
+            await self.record_outcome(UsageEvent(**fields))
 
 
 @dataclass(repr=False)
@@ -257,6 +288,7 @@ class ReservedCall:
     model_id: str
     content: str  # Already redacted; never serialize or persist this field.
     usage: CallUsage
+    governance: GovernancePolicy
 
     reasoning_effort: str | None = None
     messages: list[dict] | None = None
@@ -313,6 +345,7 @@ class ReservedCall:
                     tools=self.tools,
                     on_dispatch=self.usage.mark_dispatched,
                     on_usage=self.usage.confirm,
+                    protection=self.governance.protection,
                 )
             ) as parts:
                 yield parts
@@ -348,6 +381,8 @@ class ReservedCall:
                 max_tokens=None if self.config.deployment_digest else 256,
                 reasoning_effort=self.reasoning_effort,
                 on_dispatch=self.usage.mark_dispatched,
+                allow_unverified_usage=True,
+                protection=self.governance.protection,
             )
         except ModelTestError as exc:
             await self.usage.fail(exc.error_category)
@@ -384,6 +419,92 @@ class ReservedCall:
                 yield f"event: gateway\ndata: {data}\n\n".encode()
 
 
+@dataclass(frozen=True, repr=False)
+class PayloadGuard:
+    governance: GovernancePolicy
+    department: re.Pattern[str]
+
+    def text(self, field: TextField, value: str, *, preserve: bool = False) -> str:
+        # Evaluate the original decoded input, before either mask can hide a blocked term.
+        result = apply_text(self.governance, field, value)
+        if result.disposition == "blocked" or result.preview is None:
+            raise AdmissionError(403, "redaction_not_confirmed")
+        if preserve:
+            if result.disposition != "passed" or self.department.search(value):
+                raise AdmissionError(403, "redaction_not_confirmed")
+            return value
+        masked = self.department.sub("[REDACTED]", result.preview)
+        if self.department.search(masked):
+            raise AdmissionError(403, "redaction_not_confirmed")
+        return masked
+
+    def tree(self, field: TextField, value, *, preserve: bool = False):
+        if isinstance(value, str):
+            return self.text(field, value, preserve=preserve)
+        if field == "tool" and type(value) in (int, float):
+            # A numeric identifier cannot safely be rewritten as a string placeholder.
+            self.text(field, str(value), preserve=True)
+            return value
+        if isinstance(value, list):
+            return [self.tree(field, item, preserve=preserve) for item in value]
+        if isinstance(value, dict):
+            return {
+                self.text(field, key, preserve=True): self.tree(field, item, preserve=preserve)
+                for key, item in value.items()
+            }
+        return value
+
+    def check_keys(self, item: dict) -> None:
+        if not isinstance(item, dict):
+            raise AdmissionError(400, "invalid_request")
+        if any(self.department.search(key) for key in item):
+            raise AdmissionError(403, "redaction_not_confirmed")
+
+    def message(self, item: dict) -> dict:
+        self.check_keys(item)
+        role = item["role"]
+        field: TextField = "message"
+        if role in ("system", "developer"):
+            field = "system"
+        elif role == "tool":
+            field = "tool"
+        for key, value in item.items():
+            if key == "tool_calls":
+                for call in value:
+                    self.tool(call, invocation=True)
+            elif key == "content" and isinstance(value, list):
+                # Only a typed, validated image part is exempt; tool input keys never are.
+                for part in value:
+                    self.check_keys(part)
+                    if part["type"] == "text":
+                        part["text"] = self.text(field, part["text"])
+            elif key in ("content", "reasoning_content"):
+                item[key] = self.tree(field, value)
+            else:
+                self.tree("tool" if key == "tool_call_id" else field, value, preserve=True)
+        return item
+
+    def tool(self, item: dict, *, invocation: bool) -> dict:
+        # Tool names, correlation IDs and schema identifiers must not be rewritten.
+        self.check_keys(item)
+        fn = item["function"]
+        self.check_keys(fn)
+        free = "arguments" if invocation else "description"
+        self.tree("tool", {k: v for k, v in item.items() if k != "function"}, preserve=True)
+        self.tree("tool", {k: v for k, v in fn.items() if k != free}, preserve=True)
+        if not invocation:
+            if free in fn:
+                fn[free] = self.tree("tool", fn[free])
+            return item
+        decoded = json.loads(fn["arguments"])
+        if not isinstance(decoded, dict):
+            raise TypeError
+        fn["arguments"] = json.dumps(
+            self.tree("tool", decoded), ensure_ascii=False, allow_nan=False, separators=(",", ":"),
+        )
+        return item
+
+
 async def admit_call(
     settings: Settings,
     employee: RosterEntry,
@@ -391,7 +512,7 @@ async def admit_call(
     call: GatewayCall,
     *,
     usage: CallUsage,
-    prepare_content=None,
+    prepare_content: Callable[[PayloadGuard], str] | None = None,
 ) -> ReservedCall:
     try:
         config = gateway_config(settings)
@@ -399,13 +520,7 @@ async def admit_call(
         raise AdmissionError(503, "gateway_unconfigured") from None
     if config is None:
         raise AdmissionError(503, "gateway_unconfigured")
-    catalog = await employee_model_policy(
-        settings,
-        employee.employee_id,
-        ledger,
-        config=config,
-        department_id=employee.department_id,
-    )
+    catalog = await employee_model_policy(settings, employee, ledger, config=config)
     if catalog.gateway_status == "unavailable" or (prepare_content is not None and catalog.gateway_status != "ready"):
         raise AdmissionError(503, "gateway_unavailable")
     has_images = any(
@@ -440,74 +555,41 @@ async def admit_call(
         and policy.redaction_version != call.redaction_policy_version
     ):
         raise AdmissionError(403, "redaction_not_confirmed")
-    content = "\n\n".join(s for s in (call.payload.processed_context, call.payload.prompt) if s)
-    # Replace once so overlapping terms and matches inside the replacement do
-    # not grow the payload. Refuse dispatch if any configured literal remains.
+    try:
+        governance = await read_policy(ledger, settings.dingtalk_corp_id)
+    except RedisError:
+        raise AdmissionError(503, "gateway_unavailable") from None
     pattern = re.compile(
         "|".join(re.escape(term) for term in sorted(policy.mask_literals, key=len, reverse=True))
     )
-    content = pattern.sub("[REDACTED]", content)
-    if pattern.search(content):
-        raise AdmissionError(403, "redaction_not_confirmed")
-
-    def redact(value):
-        if isinstance(value, str):
-            result = pattern.sub("[REDACTED]", value)
-            if pattern.search(result):
-                raise AdmissionError(403, "redaction_not_confirmed")
-            return result
-        if isinstance(value, list):
-            return [redact(item) for item in value]
-        if isinstance(value, dict):
-            # Image bytes are explicitly authorized, not claimed to be redacted.
-            return {
-                key: item if key == "image_url" else redact(item) for key, item in value.items()
-            }
-        return value
-
-    # Redact text while preserving wire identifiers. A rule colliding with structural
-    # names refuses this call rather than changing a tool name or result correlation.
-    messages = [] if call.payload.messages else None
-    for message in call.payload.messages or []:
-        item = message.model_dump(exclude_none=True)
-        structure = {
-            key: value for key, value in item.items() if key not in ("content", "tool_calls")
-        }
-        for tool in item.get("tool_calls", []):
-            structure.setdefault("calls", []).append(
-                {"id": tool["id"], "name": tool["function"]["name"], "type": tool["type"]}
-            )
-            arguments = redact(tool["function"]["arguments"])
-            try:
-                if not isinstance(json.loads(arguments), dict):
-                    raise TypeError
-            except (ValueError, TypeError):
-                raise AdmissionError(403, "redaction_not_confirmed") from None
-            tool["function"]["arguments"] = arguments
-        if pattern.search(json.dumps(structure, ensure_ascii=False)):
-            raise AdmissionError(403, "redaction_not_confirmed")
-        if "content" in item:
-            item["content"] = redact(item["content"])
-        messages.append(item)
-    tools = []
-    for definition in call.payload.tools:
-        item = definition.model_dump()
-        structure = {key: value for key, value in item["function"].items() if key != "description"}
-        if pattern.search(json.dumps(structure, ensure_ascii=False)):
-            raise AdmissionError(403, "redaction_not_confirmed")
-        item["function"]["description"] = redact(item["function"]["description"])
-        tools.append(item)
+    guard = PayloadGuard(governance, pattern)
     if prepare_content is not None:
-        content = prepare_content(pattern)
+        # The native adapter owns the real decoded body, not the GatewayCall placeholder.
+        content = prepare_content(guard)
+        messages, tools = None, None
+    else:
+        payload = call.payload
+        content = guard.text(
+            "message", "\n\n".join(s for s in (payload.processed_context, payload.prompt) if s)
+        )
+        try:
+            messages = [
+                guard.message(msg.model_dump(exclude_none=True)) for msg in payload.messages or []
+            ] or None
+            tools = [guard.tool(tool.model_dump(), invocation=False) for tool in payload.tools]
+        except (ValueError, TypeError, RecursionError):
+            raise AdmissionError(403, "redaction_not_confirmed") from None
     entry = f"{prefix}:call:{call.call_id}"
     decision = await ledger.eval(
         _RESERVE,
-        5,
+        7,
         budget,
         entry,
         f"{prefix}:employee:{employee.employee_id}",
         f"{prefix}:deployment",
         access_key(prefix),
+        policy_key(settings.dingtalk_corp_id),
+        f"{prefix}:rpm:{employee.employee_id}",
         snapshot,
         str(employee.department_id),
         str(employee.employee_id),
@@ -518,11 +600,12 @@ async def admit_call(
         config.deployment_digest or "",
         access.employee_override if access else "",
         access.department_override if access else "",
+        governance.revision,
+        governance.protection.requests_per_minute or 0,
     )
     if decision != "reserved":
-        raise AdmissionError(
-            {"quota_denied": 429, "model_not_authorized": 403}.get(decision, 409), decision
-        )
+        statuses = {"quota_denied": 429, "rate_limited": 429, "model_not_authorized": 403}
+        raise AdmissionError(statuses.get(decision, 409), decision)
     return ReservedCall(
         config,
         ledger,
@@ -532,6 +615,7 @@ async def admit_call(
         call.model_id,
         content,
         usage,
+        governance,
         call.reasoning_effort,
         messages,
         tools,

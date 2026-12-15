@@ -1,14 +1,14 @@
 from collections.abc import Callable
-from typing import Literal
-from uuid import UUID
+from typing import Annotated, Literal
 
 import anyio
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from ajazz_workbench.config import GatewayConfig, MagpieTestPolicy, Settings
+from ajazz_workbench.contracts.gateway_governance import Protection
 from ajazz_workbench.contracts.gateway_v1 import CapabilityDeclaration, TokenUsage
 from ajazz_workbench.contracts.model_policy import (
     AuthorizedModel,
@@ -23,12 +23,14 @@ from ajazz_workbench.gateway_deployment import (
     namespace,
 )
 from ajazz_workbench.repositories.model_access import ModelAccessRepository, ModelAccessUnavailable
+from ajazz_workbench.repositories.roster import RosterEntry
 from ajazz_workbench.services.model_access import effective_models
 
 
 class _DispatchTransport(httpx.AsyncHTTPTransport):
-    def __init__(self, on_dispatch: Callable[[], None]):
-        super().__init__(trust_env=False)
+    def __init__(self, on_dispatch: Callable[[], None], retries: int):
+        # HTTPX retries connection establishment only, never a POST or a response stream.
+        super().__init__(trust_env=False, retries=retries)
         self.on_dispatch = on_dispatch
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
@@ -72,10 +74,22 @@ class _Choice(BaseModel):
     finish_reason: Literal["stop", "length"]
 
 
+def gateway_usage(value: object) -> TokenUsage | None:
+    """An invalid receipt cannot confirm tokens or invalidate an otherwise valid reply."""
+    try:
+        return TokenUsage.model_validate(value)
+    except ValidationError:
+        return None
+
+
 class _Completion(BaseModel):
     object: Literal["chat.completion"]
     choices: list[_Choice] = Field(min_length=1)
     usage: TokenUsage | None = None
+
+
+class _GatewayCompletion(_Completion):
+    usage: Annotated[TokenUsage | None, BeforeValidator(gateway_usage)] = None
 
 
 class ModelTestError(Exception):
@@ -105,12 +119,15 @@ def _test_config(settings: Settings) -> MagpieTestPolicy | None:
 
 def magpie_client(
     config: GatewayConfig, *, on_dispatch: Callable[[], None] | None = None,
+    protection: Protection | None = None, default_timeout: httpx.Timeout | float = 2,
 ) -> httpx.AsyncClient:
+    retries = protection.connect_retries if protection else 0
+    timeout = protection.timeout_seconds if protection else None
     return httpx.AsyncClient(
-        transport=_DispatchTransport(on_dispatch) if on_dispatch is not None else None,
+        transport=_DispatchTransport(on_dispatch, retries) if on_dispatch is not None else None,
         base_url=str(config.origin),
         headers={"Authorization": f"Bearer {config.gateway_key.get_secret_value()}"},
-        timeout=2,
+        timeout=timeout or default_timeout,
         trust_env=False,
     )
 
@@ -134,11 +151,10 @@ async def fetch_model_catalog(config: GatewayConfig) -> tuple[AuthorizedModel, .
 
 async def employee_model_policy(
     settings: Settings,
-    employee_id: UUID,
+    employee: RosterEntry,
     ledger: Redis | None = None,
     *,
     config: GatewayConfig | None = None,
-    department_id: UUID | None = None,
 ) -> EmployeeModelPolicy:
     try:
         config = config or gateway_config(settings)
@@ -151,11 +167,12 @@ async def employee_model_policy(
             return EmployeeModelPolicy(gateway_status="unavailable")
     except (DeploymentUnavailable, RedisError):
         return EmployeeModelPolicy(gateway_status="unavailable")
+    employee_id, department_id = employee.employee_id, employee.department_id
     access = None
     if config.deployment_digest is None:
         allowed = config.employee_models.get(employee_id, frozenset())
     else:
-        if department_id is None or ledger is None:
+        if ledger is None:
             return EmployeeModelPolicy(version=config.version, gateway_status="no-access")
         try:
             if config.verified_default_models and not await enroll_verified_employee(
@@ -163,7 +180,8 @@ async def employee_model_policy(
             ):
                 return EmployeeModelPolicy(version=config.version, gateway_status="unavailable")
             snapshot, access = await ModelAccessRepository(ledger).read_for_admission(
-                settings.dingtalk_corp_id, employee_id, department_id, config
+                settings.dingtalk_corp_id, employee_id, department_id, config,
+                has_first_login_selection=employee.has_first_login_selection,
             )
             allowed = effective_models(snapshot, snapshot.department)
         except (ModelAccessUnavailable, RedisError, ValidationError):
@@ -174,7 +192,7 @@ async def employee_model_policy(
         catalog = await fetch_model_catalog(config)
     except ModelCatalogUnavailable:
         return EmployeeModelPolicy(version=config.version, gateway_status="unavailable")
-    models = tuple(row for row in catalog if row.id in allowed)
+    models = tuple(row for row in catalog if row.id in allowed and row.capabilities.text)
     policy = EmployeeModelPolicy(
         version=config.version,
         gateway_status=("ready" if config.deployment_digest else "test-only")
@@ -186,11 +204,11 @@ async def employee_model_policy(
     return policy
 
 
-async def run_model_test(settings: Settings, employee_id: UUID, model_id: str) -> ModelTestResult:
+async def run_model_test(settings: Settings, employee: RosterEntry, model_id: str) -> ModelTestResult:
     config = _test_config(settings)
     if config is None:
         raise ModelTestError("unconfigured")
-    policy = await employee_model_policy(settings, employee_id)
+    policy = await employee_model_policy(settings, employee)
     if policy.gateway_status == "unavailable":
         raise ModelTestError("unavailable")
     if not any(model.id == model_id and model.capabilities.text for model in policy.models):
@@ -207,9 +225,11 @@ async def dispatch_test_text(
     max_tokens: int | None,
     reasoning_effort: str | None = None,
     on_dispatch: Callable[[], None] | None = None,
+    allow_unverified_usage: bool = False,
+    protection: Protection | None = None,
 ) -> _Completion:
     try:
-        async with magpie_client(config, on_dispatch=on_dispatch) as client:
+        async with magpie_client(config, on_dispatch=on_dispatch, protection=protection) as client:
             response = await client.post(
                 "/v1/chat/completions",
                 json={
@@ -221,6 +241,7 @@ async def dispatch_test_text(
                 },
             )
             response.raise_for_status()
-            return _Completion.model_validate_json(response.content)
+            completion = _GatewayCompletion if allow_unverified_usage else _Completion
+            return completion.model_validate_json(response.content)
     except (httpx.HTTPError, ValidationError) as exc:
         raise ModelTestError("unavailable", error_category=magpie_error_category(exc)) from None

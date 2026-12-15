@@ -1,0 +1,10 @@
+[Unit]
+Description=Check AJAZZ monthly archives daily for late arrivals
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+Unit=ajazz-monthly-archive.service
+
+[Install]
+WantedBy=timers.target

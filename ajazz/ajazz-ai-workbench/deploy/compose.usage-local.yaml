@@ -1,0 +1,67 @@
+# Explicit overlay for an isolated, synthetic local deployment (Compose 2.24.4+).
+# Build api first. The worker and migrator use that exact local image.
+x-store: &store
+  DATABASE_URL: postgresql+asyncpg://ajazz:ajazz@postgres:5432/ajazz_workbench
+  REDIS_URL: redis://redis:6379/0
+  DINGTALK_CORP_ID: audit03-local
+
+services:
+  api:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    ports: !reset []
+    volumes: !reset []
+    command: [uvicorn, ajazz_workbench.main:app, --app-dir, app, --no-access-log, --lifespan, 'on', --host, 0.0.0.0, --port, '8000']
+    environment: !override
+      <<: *store
+      APP_ENV: test
+      ADMIN_ENTERPRISE_ID: audit03-local
+      ADMIN_ORIGIN: https://audit03.invalid
+      ADMIN_SUPERUSER_USERNAME: fixture-admin
+      ADMIN_SUPERUSER_PASSWORD_HASH: ${AUDIT03_FIXTURE_HASH:-}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+  redis:
+    ports: !reset []
+  postgres:
+    ports: !reset []
+  migrate:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    profiles: [projection]
+    environment: *store
+    command: [alembic, upgrade, head]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  usage-projection:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    profiles: [projection]
+    scale: 1
+    environment: *store
+    command: [python, -m, ajazz_workbench.usage_projection, --heartbeat, /run/projection/heartbeat]
+    restart: unless-stopped
+    stop_grace_period: 25s
+    tmpfs: [/run/projection]
+    healthcheck:
+      test: [CMD, python, -m, ajazz_workbench.usage_projection, --healthcheck, /run/projection/heartbeat]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+
+networks:
+  default:
+    internal: true

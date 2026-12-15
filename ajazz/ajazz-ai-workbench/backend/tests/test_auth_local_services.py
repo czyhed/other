@@ -14,12 +14,17 @@ import httpx
 import pytest
 from ajazz_workbench.api.routes import workbench_auth as auth
 from ajazz_workbench.config import Settings
-from ajazz_workbench.dingtalk import ProviderDenied, ProviderUnavailable, VerifiedEmployee
+from ajazz_workbench.dingtalk import (
+    ProviderDenied,
+    ProviderUnavailable,
+    VerifiedDepartment,
+    VerifiedEmployee,
+)
 from ajazz_workbench.main import api, app
 from ajazz_workbench.models import Department, Employee, EmploymentStatus, EnterpriseIdentity
 from ajazz_workbench.repositories.roster import ensure_employee
 from redis.asyncio import Redis
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 
@@ -44,7 +49,10 @@ async def services(monkeypatch):
             if code == "unavailable":
                 raise ProviderUnavailable()
             return VerifiedEmployee(
-                "other-corp" if code == "foreign" else corp, "union-id", "扫码员工"
+                "other-corp" if code == "foreign" else corp,
+                "union-id",
+                "扫码员工",
+                VerifiedDepartment("901", "质检部") if code == "with-department" else None,
             )
 
     async def database():
@@ -103,6 +111,90 @@ async def scan(client, code="internal"):
         "redirect_uri": redirect,
         "code_verifier": verifier,
     }
+
+
+async def scan_profile(client, code="internal"):
+    exchange = await client.post("auth/exchange", json=await scan(client, code))
+    assert exchange.status_code == 200
+    headers = {"Authorization": "Bearer " + exchange.json()["access_token"]}
+    response = await client.get("me", headers=headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+async def test_concurrent_new_employee_scans_share_verified_department_and_workspace(services):
+    async with browser() as a, browser() as b:
+        first, second = await asyncio.gather(
+            scan_profile(a, "with-department"), scan_profile(b, "with-department")
+        )
+        # A later scan without reliable department data still reads the saved assignment.
+        assert await scan_profile(a) == first == second
+    assert (first["name"], first["department"]) == ("扫码员工", "质检部")
+    assert first["id"] == first["workspace_id"]
+
+
+@pytest.mark.parametrize("verified_before", [False, True])
+async def test_verified_scan_fills_existing_pending_department_without_renaming(
+    services, verified_before
+):
+    engine, corp = services
+    async with AsyncSession(engine) as session:
+        pending, _ = await ensure_employee(
+            session, enterprise_id=corp, stable_user_id="union-id", name="名册姓名",
+            verified=verified_before,
+        )
+        await session.commit()
+    async with browser() as client:
+        profile = await scan_profile(client, "with-department")
+    assert (profile["id"], profile["name"], profile["department"]) == (
+        str(pending.employee_id), "名册姓名", "质检部",
+    )
+
+
+async def test_scan_waiting_for_admin_transfer_preserves_the_committed_department(services):
+    engine, corp = services
+    async with browser() as client, AsyncSession(engine) as admin:
+        pending, _ = await ensure_employee(
+            admin, enterprise_id=corp, stable_user_id="union-id", name="名册姓名",
+            verified=True,
+        )
+        destination = Department(enterprise_id=corp, external_id="manual", name="人工指定")
+        admin.add(destination)
+        await admin.flush()
+        destination_id = destination.id
+        await admin.commit()
+
+        # Leave the same UPDATE as an admin transfer uncommitted while the callback arrives.
+        employee = await admin.get(Employee, pending.employee_id)
+        employee.department_id = destination_id
+        await admin.flush()
+        callback = asyncio.create_task(scan(client, "with-department"))
+        try:
+            async with asyncio.timeout(5):
+                while not callback.done():
+                    if await admin.scalar(text(
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted "
+                        "AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                    )):
+                        break
+                    await asyncio.sleep(0.01)
+            assert not callback.done(), "scan must wait for the in-flight department write"
+            await admin.commit()
+            result = await asyncio.wait_for(callback, 5)
+        finally:
+            if not callback.done():
+                callback.cancel()
+                await asyncio.gather(callback, return_exceptions=True)
+
+        for grant in (result, await scan(client, "with-department")):
+            assert isinstance(grant, dict), grant
+            exchange = await client.post("auth/exchange", json=grant)
+            assert exchange.status_code == 200
+            headers = {"Authorization": "Bearer " + exchange.json()["access_token"]}
+            profile = (await client.get("me", headers=headers)).json()
+            assert (profile["id"], profile["department"]) == (
+                str(pending.employee_id), "人工指定",
+            )
 
 
 @pytest.mark.parametrize("setup", ["empty", "admin-first", "concurrent-admin"])

@@ -6,16 +6,19 @@ from typing import Annotated
 from ajazz_workbench.services.usage_events import read_usage_coverage
 from fastapi import APIRouter, Depends, Query
 
-from ajazz_admin.api.dependencies import DB, Admin, AdminError, AdminRoute, Cache
+from ajazz_admin.api.dependencies import DB, Admin, AdminError, AdminRoute, Cache, Config
 from ajazz_admin.contracts.usage import (
+    ReconciliationFilter,
     UsageCalls,
     UsageCallsFilter,
     UsageQueryError,
+    UsageReconciliation,
     UsageSummary,
     UsageSummaryFilter,
     UsageTrend,
     UsageTrendFilter,
 )
+from ajazz_admin.services.gateway_overview import read_overview
 from ajazz_admin.services.usage import CoverageReader, InvalidUsageWindow, UsageService
 
 router = APIRouter(
@@ -74,3 +77,12 @@ async def admin_calls(
         return await usage.calls(admin.policy.enterprise, filters)
     except InvalidUsageWindow:
         raise AdminError(422, "invalid_window") from None
+
+
+@router.get("/usage/reconciliation")
+async def reconcile_usage(
+    admin: Admin, usage: Usage, cfg: Config, filters: Annotated[ReconciliationFilter, Query()],
+) -> UsageReconciliation:
+    enterprise = admin.policy.enterprise
+    gateway = await read_overview(cfg, enterprise, "7d")
+    return await usage.reconcile(enterprise, filters.model_id, gateway)

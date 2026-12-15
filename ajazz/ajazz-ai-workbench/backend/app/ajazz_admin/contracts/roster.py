@@ -5,9 +5,22 @@ from ajazz_workbench.models import EmploymentStatus
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+class CreateDepartment(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def department_name(cls, name: str) -> str:
+        if name == "待分配" or not name.isprintable():
+            raise ValueError("Invalid department name")
+        return name
+
+
 class DepartmentView(BaseModel):
     id: UUID
     name: str
+    source: Literal["local", "dingtalk", "unassigned", "unknown"]
 
 
 class Departments(BaseModel):

@@ -49,6 +49,8 @@ async def test_native_reasoning_tool_continuation(deployed):
         ({"reasoning_content": {}}, "assistant"),
         ({"reasoning_content": "text"}, "user"),
         ({"unknown": True}, "assistant"),
+        ({"tool_calls": [{"function": "invalid"}]}, "assistant"),
+        ({"tool_calls": [{"function": {"arguments": "{"}}]}, "assistant"),
     ],
 )
 async def test_unsupported_history_is_rejected_before_dispatch(deployed, extra, role):
@@ -61,6 +63,23 @@ async def test_unsupported_history_is_rejected_before_dispatch(deployed, extra, 
     )
     assert response.status_code == 400
     assert not [call for call in upstream if call[0] == "POST"]
+
+
+async def test_department_structural_collision_still_prevents_dispatch(deployed, govern):
+    client, desktop, posts, ledger, _, settings, path, document = deployed
+    department = next(iter(document["departments"]))
+    document["departments"][department]["mask_literals"] = ["role"]
+    document["version"] = "structural"
+    path.write_text(json.dumps(document))
+    await publish(settings, ledger, actor="fixture-operator")
+    await govern(fields=[])
+    model, headers = await grant_for(client, desktop)
+    response = await client.post(
+        "https://backend.invalid/model/v1/chat/completions", headers=headers,
+        json={"model": model, "messages": [{"role": "user", "content": "safe"}]},
+    )
+    assert response.status_code == 403
+    assert not [row for row in posts if row[0] == "POST"]
 
 
 async def test_employee_chat_under_unlimited_department_policy(deployed):

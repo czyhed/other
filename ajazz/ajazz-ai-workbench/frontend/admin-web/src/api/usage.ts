@@ -38,6 +38,8 @@ export type ErrorCategory = 'admission_rejected' | 'quota_rejected' | 'redaction
   | 'timeout' | 'invalid_response' | 'interrupted' | 'internal_error';
 export type CallMetadata = {
   call_id: string;
+  request_id: string | null;
+  queue_wait_ms: number | null;
   employee_id: string;
   employee_name: string | null;
   department_id: string;
@@ -54,6 +56,8 @@ export type CallMetadata = {
   usage_status: 'unknown' | 'confirmed' | 'pending';
   cost_usd: string | null;
   price_version: string | null;
+  input_usd_per_million: string | null;
+  output_usd_per_million: string | null;
 };
 export type UsageCalls = UsageResult & { items: CallMetadata[] };
 export type UsageDimension = 'model' | 'department';
@@ -89,3 +93,14 @@ export const getUsage = (query: URLSearchParams, signal: AbortSignal): Promise<U
   adminRequest(`usage?${query}`, { signal }).then(response => response.json());
 export const getCalls = (query: URLSearchParams, signal: AbortSignal): Promise<UsageCalls> =>
   adminRequest(`calls?${query}`, { signal }).then(response => response.json());
+
+
+type Counts = {calls: number | null; tokens: number | null; unpriced: number | null};
+type Source = Counts & {cost_usd: string | null};
+export type Comparison = {
+  model_id: string; window: UsageWindow | null; coverage: UsageCoverage | null;
+  ledger: Source | null; magpie: Source | null; difference: Counts | null;
+  reason: 'scope_unverified' | 'window_unverified' | 'model_unverified' | 'upstream_unavailable' | null;
+};
+export const getComparison = (model: string, signal: AbortSignal): Promise<Comparison> =>
+  adminRequest(`usage/reconciliation?${new URLSearchParams({model_id: model})}`, {signal}).then(response => response.json());

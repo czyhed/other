@@ -1,0 +1,9 @@
+# Private local Compose secret. Replace the token with a unique random hex value.
+# Keep requirepass as one unquoted token: the health check reads this same file.
+bind 0.0.0.0
+protected-mode yes
+requirepass REPLACE_WITH_RANDOM_HEX_REDIS_CREDENTIAL
+dir /data
+appendonly yes
+appendfsync everysec
+save ""

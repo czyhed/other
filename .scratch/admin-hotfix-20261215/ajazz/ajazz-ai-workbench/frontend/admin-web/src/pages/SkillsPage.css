@@ -1,0 +1,100 @@
+.skills-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.skills-page .card-heading { margin-bottom: 12px; }
+.skills-page .card-heading h2 { margin: 0; }
+.skills-page .data-state-empty { padding: 8px 0; border: 0; }
+.skills-page td:nth-child(3) { min-width: 9rem; max-width: 28rem; white-space: normal; overflow-wrap: anywhere; }
+
+.skills-form {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  max-width: 46rem;
+}
+
+.skills-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+}
+
+.skills-fields label { display: grid; gap: 5px; min-width: 0; font-weight: 600; }
+.skills-fields input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--admin-line);
+  border-radius: 8px;
+  background: var(--admin-card);
+  color: var(--admin-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.skills-fields input::file-selector-button {
+  margin-inline-end: 8px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--admin-selected);
+  color: var(--admin-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.skills-fields p { margin: 5px 0 0; color: var(--admin-muted); font-size: 14px; }
+
+.skills-form fieldset {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 10px 10px;
+  border: 1px solid var(--admin-line);
+  border-radius: 8px;
+}
+.skills-form legend { padding-inline: 4px; font-weight: 600; }
+.skills-department-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  max-height: 13rem;
+  overflow-y: auto;
+}
+.skills-department-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.skills-department-options input { flex: none; margin: 0; accent-color: var(--admin-accent); }
+
+.skills-notice {
+  margin: 0;
+  padding: 9px 12px;
+  border-inline-start: 3px solid var(--admin-accent);
+  background: var(--admin-card);
+}
+.skills-notice[role='alert'] { border-color: #93384c; color: #802d40; }
+
+.skills-review {
+  width: min(30rem, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--admin-line);
+  border-radius: 14px;
+  background: var(--admin-card);
+  color: var(--admin-ink);
+}
+.skills-review::backdrop { background: #25282155; }
+.skills-review h2 { margin: 0; font-size: 21px; }
+.skills-review dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; }
+.skills-review dt, .skills-review p { color: var(--admin-muted); }
+.skills-review dd { margin: 0; overflow-wrap: anywhere; }
+.skills-review .card-actions { justify-content: flex-end; margin-top: 20px; }
+.skills-review button:disabled { opacity: .6; cursor: wait; }

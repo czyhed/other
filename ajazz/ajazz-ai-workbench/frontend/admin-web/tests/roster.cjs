@@ -4,7 +4,9 @@ const csrf = 'test-' + 'csrf';
 
 module.exports = async ({win, serve, origin, js, wait, text, click, fill, load}) => {
   let loggedIn = false, employee = null, fault = 0, unavailable = false, secondPage = false;
+  const departments = [{id:'d1', name:'一部'}, {id:'d2', name:'二部'}];
   let lastPatch, readCount = 0, loginAttempts = 0, holdRead = false, resumeRead;
+  let searchRows, expireSecondBatch = false;
   let writeFault = 0, malformedWrite = false, logoutFault = false, meFault = false;
   serve(async req => {
     const url = new URL(req.url), path = url.pathname;
@@ -31,11 +33,17 @@ module.exports = async ({win, serve, origin, js, wait, text, click, fill, load})
       return new Response(null, {status:204});
     }
       if (req.method === 'GET' && ['/api/admin/overview', '/api/admin/usage', '/api/admin/usage/trend', '/api/admin/calls'].includes(path)) return json(503, {});
-      if (path === '/api/admin/departments') return json(200, {items:[{id:'d1',name:'一部'},{id:'d2',name:'二部'}]});
+      if (path === '/api/admin/departments') return json(200, {items:departments});
       if (path === '/api/admin/employees' && req.method === 'GET') {
         readCount++;
         if (holdRead) await new Promise(resolve => { resumeRead = resolve; });
         if (fault) return json(fault, {});
+        if (searchRows) {
+          const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('page_size'));
+          assert.ok(page >= 1 && size > 0 && size <= 100);
+          if (expireSecondBatch && page === 2) { loggedIn = false; return json(401, {}); }
+          return json(200, {items:searchRows.slice((page - 1) * size, page * size), total:searchRows.length});
+        }
         assert.equal(url.searchParams.get('page_size'), '20');
         const page = url.searchParams.get('page');
         assert.ok(page === '1' || (secondPage && page === '2'));
@@ -52,11 +60,13 @@ module.exports = async ({win, serve, origin, js, wait, text, click, fill, load})
         return json(exists ? 200 : 201, {...employee, name:'非名册回读'});
       }
       if (path === '/api/admin/employees/e1' && req.method === 'PATCH') {
-        if (writeFault) return json(writeFault, {});
+        if (writeFault) return json(writeFault, writeFault === 404 ? {error:{code:'not_found'}} : {});
         if (malformedWrite) return new Response('<html>not the API</html>', {status:200});
         lastPatch = await req.json();
+        const department = departments.find(d => d.id === lastPatch.department_id);
+        if (lastPatch.department_id && !department) return json(404, {error:{code:'not_found'}});
         Object.assign(employee, lastPatch);
-        if (lastPatch.department_id === 'd2') employee.department = '二部';
+        if (department) employee.department = department.name;
         return json(200, employee);
       }
       throw Error('Unexpected API request: ' + req.method + ' ' + path);
@@ -128,7 +138,16 @@ module.exports = async ({win, serve, origin, js, wait, text, click, fill, load})
   } finally {
     cdp.detach();
   }
+  const checkTarget = async (action, id) => {
+    await click(action);
+    const heading = await js(`document.querySelector('.roster-form h3').innerText`);
+    assert.ok(heading.includes('回读姓名') && heading.includes(id), `${action} must identify employee ${id}, got ${heading}`);
+    await click('取消');
+  };
+  await checkTarget('恢复', 'e2+/42');
+  await checkTarget('改部门', 'e2+/42');
   await click('上一页'); await rowState('在职','核验状态未知');
+  await checkTarget('停用', 'e1');
   console.log('PASS: employee details and scoped links distinguish same-name employees across pages and fit a narrow viewport.');
   fault = 500; await click('刷新名册'); await text('无法加载'); assert.equal(await js("document.querySelector('main').innerText.includes('回读姓名')"),false);
   fault = 403; await click('重试'); await text('无权限'); assert.equal(await js("!!document.querySelector('.roster-table')"),false);
@@ -137,7 +156,16 @@ module.exports = async ({win, serve, origin, js, wait, text, click, fill, load})
   writeFault = 409; await click('改部门'); await fill('department_id','d1'); await click('保存部门'); await text('未能保存');
   assert.equal(await js("document.querySelector('.roster-table tbody tr').cells[1].innerText.trim()"), '二部');
   assert.equal(employee.department_id, 'd2');
-  await click('取消'); writeFault = 0;
+  await click('取消');
+  writeFault = 404;
+  const beforeMissing = readCount;
+  await click('改部门'); await fill('department_id','d1'); await click('保存部门');
+  await wait(`!!document.querySelector('.roster-feedback')`, 'Missing roster write result');
+  assert.match(await js(`document.querySelector('.roster-feedback').innerText`), /员工或部门.*不可用/);
+  await rowState('在职','核验状态未知');
+  assert.ok(readCount > beforeMissing, 'Missing target must refresh the roster');
+  assert.equal(await js(`document.querySelector('.roster-table tbody tr').cells[1].innerText.trim()`), '二部');
+  writeFault = 0;
   malformedWrite = true; await click('停用'); await click('确认停用'); await text('提交结果未确认'); await text('回读姓名');
   malformedWrite = false; writeFault = 403; await click('停用'); await click('确认停用'); await text('无权限');
   assert.equal(await js("document.body.innerText.includes('回读姓名')"), false); assert.equal(employee.status,'active');
@@ -150,6 +178,68 @@ module.exports = async ({win, serve, origin, js, wait, text, click, fill, load})
   unavailable = false; meFault = true; await click('重试'); await text('服务暂不可用'); assert.equal(await js("document.body.innerText.includes('未配置')"), false);
   assert.equal(await js('!!document.querySelector("nav")'), false);
   meFault = false; loggedIn = true; fault = 0; await click('重试'); await text('平台概览'); await click('权限管理'); await text('回读姓名');
+  departments.push({id:' d2+/42 ', name:'二部'});
+  await click('刷新名册'); await click('改部门');
+  const options = await js(`Array.from(document.querySelector('[name=department_id]').options, o => [o.value, o.label])`);
+  assert.deepEqual(options[0], ['d1','一部']);
+  assert.match(options[1][1], /二部.*d2/);
+  assert.match(options[2][1], /二部.*d2\+\/42/);
+  assert.notEqual(options[1][1], options[2][1]);
+  await fill('department_id',' d2+/42 '); await click('保存部门');
+  await wait(`!!document.querySelector('.roster-feedback')`, 'Missing department change result');
+  assert.deepEqual(lastPatch, {department_id:' d2+/42 '});
+  await text('部门已更新');
+  await click('查看详情');
+  assert.equal((await detailValues()).所属部门, options[2][1]);
+  assert.equal(await js(`document.querySelector('.roster-table tbody tr').cells[1].innerText.trim()`), options[2][1]);
+  await click('关闭详情');
+  console.log('PASS: same-name roster departments retain distinct IDs in choices, PATCH, list and details.');
+  // The 21st combined match is beyond the first 100-row API batch. Both departments are named 二部.
+  employee.name = '同名员工20';
+  searchRows = [
+    ...Array.from({length:79}, (_, i) => ({...employee, id:`other-${i}`, name:`其他员工${i}`})),
+    {...employee, id:'another', name:'同名员工', department_id:'d2'},
+    ...Array.from({length:20}, (_, i) => ({...employee, id:`staff-${i}`, name:`同名员工${i}`})),
+    employee,
+  ];
+  await click('刷新名册'); await text('其他员工0');
+  await click('下一页'); await text('其他员工20');
+  const search = `document.querySelector('.roster-card form[role="search"]')`;
+  assert.ok(await js(`!!${search}`), 'The roster needs an employee and department search form');
+  cdp.attach('1.3');
+  try {
+    await cdp.sendCommand('Emulation.setDeviceMetricsOverride', {width:360, height:740, deviceScaleFactor:1, mobile:false});
+    assert.deepEqual(await js(`Array.from(${search}.querySelectorAll('input, select, button'), el => {
+      const {left, right, height} = el.getBoundingClientRect();
+      return left >= 0 && right <= innerWidth && height > 0;
+    })`), [true,true,true,true], 'Both fields and actions must fit the narrow viewport');
+  } finally {
+    cdp.detach();
+  }
+  await fill('employeeSearch',' 同名 '); await fill('departmentId',' d2+/42 ');
+  await click('搜索'); await text('第 1 / 2 页');
+  const names = () => js(`Array.from(document.querySelectorAll('.roster-table tbody tr'), row => row.cells[0].innerText)`);
+  assert.deepEqual(await names(), Array.from({length:20}, (_, i) => `同名员工${i}`));
+  await click('下一页'); await text('第 2 / 2 页');
+  assert.deepEqual(await names(), ['同名员工20']);
+  employee.name = '同名员工更新';
+  await click('刷新名册'); await text('同名员工更新');
+  assert.deepEqual(await names(), ['同名员工更新']);
+  await click('改部门');
+  assert.equal(await js(`${search}.querySelector('button[type="submit"]').disabled`), true);
+  await fill('department_id','d2'); await click('保存部门'); await text('已匹配 20 人');
+  assert.deepEqual(await names(), Array.from({length:20}, (_, i) => `同名员工${i}`), 'Moving the last match must return to the remaining page');
+  await fill('employeeSearch','E1'); await click('搜索'); await text('没有匹配的员工');
+  await fill('departmentId',''); await click('搜索'); await text('已匹配 1 人');
+  assert.deepEqual(await names(), ['同名员工更新']);
+  await click('重置'); await text('其他员工0'); await text('第 1 / 6 页');
+  assert.deepEqual(await js(`Array.from(${search}.querySelectorAll('input, select'), el => el.value)`), ['', '']);
+  expireSecondBatch = true;
+  await fill('departmentId','d2'); await click('搜索'); await loginForm(); await text('管理会话已过期');
+  assert.equal(await js(`!!document.querySelector('.roster-card')`), false);
+  console.log('PASS: combined roster search uses department IDs across API pages, paginates, reloads after edits, resets and expires on a later 401.');
+  searchRows = undefined; loggedIn = true; employee.name = '回读姓名';
+  await roster(); await text('回读姓名');
   loggedIn = false; await click('刷新名册'); await loginForm(); await text('管理会话已过期');
   assert.equal(await js("document.body.innerText.includes('回读姓名')"), false);
   assert.deepEqual(await js('[localStorage.length, sessionStorage.length]'), [0,0]);

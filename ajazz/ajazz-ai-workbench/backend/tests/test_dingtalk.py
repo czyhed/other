@@ -9,7 +9,12 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from ajazz_workbench import dingtalk
-from ajazz_workbench.dingtalk import DingTalkProvider, ProviderDenied, ProviderUnavailable
+from ajazz_workbench.dingtalk import (
+    DingTalkProvider,
+    ProviderDenied,
+    ProviderUnavailable,
+    VerifiedDepartment,
+)
 
 
 @pytest.fixture
@@ -50,6 +55,13 @@ class Wire:
             },
         }
     )
+    department: dict = field(
+        default_factory=lambda: {
+            "errcode": 0,
+            "errmsg": "ok",
+            "result": {"dept_id": 901, "name": " 质检部 ", "parent_id": 1},
+        }
+    )
     directory_status: int = 200
     requests: list = field(default_factory=list)
     directory_requests: list = field(default_factory=list)
@@ -71,11 +83,8 @@ class Wire:
     def makefile(self, mode):
         self.directory_requests.append(bytes(self.request_bytes))
         self.request_bytes.clear()
-        data = (
-            self.directory
-            if len(self.directory_requests) == 1
-            else json.dumps(self.detail).encode()
-        )
+        reply = [self.directory, self.detail, self.department][len(self.directory_requests) - 1]
+        data = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
         headers = (
             f"HTTP/1.1 {self.directory_status} Fixture\r\n"
             f"Content-Length: {len(data)}\r\nContent-Type: application/json\r\n\r\n"
@@ -162,6 +171,67 @@ async def test_returns_roster_union_id_after_directory_verification(provider, wi
         "auth-code-fixture",
     ):
         assert confidential not in logs
+
+
+async def test_single_directory_department_is_verified_by_id(provider, wire):
+    wire.detail["result"]["dept_id_list"] = [901]
+    identity = await provider.employee_identity("code")
+    assert identity.department == VerifiedDepartment("901", "质检部")
+    headers, body = wire.directory_requests[-1].split(b"\r\n\r\n")
+    assert headers.startswith(b"POST /topapi/v2/department/get?")
+    assert json.loads(body) == {"dept_id": 901}
+
+
+@pytest.mark.parametrize(
+    "ids", [[], [901, 902], [901, 901], [True], ["901"], [0], [-1], [2**63], 901]
+)
+async def test_ambiguous_or_invalid_membership_never_selects_a_department(provider, wire, ids):
+    wire.detail["result"]["dept_id_list"] = ids
+    identity = await provider.employee_identity("code")
+    assert identity.name == "林雨" and identity.department is None
+    assert len(wire.directory_requests) == 2
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"errcode": 60011, "errmsg": "not authorized for this department"},
+        {"errcode": 60121, "errmsg": "not found"},
+        b"broken JSON",
+        {"errcode": 0, "result": {"name": "质检部"}},
+        {"errcode": 0, "result": {"dept_id": 902, "name": "质检部"}},
+        {"errcode": 0, "result": {"dept_id": "901", "name": "质检部"}},
+        {"errcode": 0, "result": {"dept_id": 901, "name": " "}},
+        {"errcode": 0, "result": {"dept_id": 901, "name": "质检\n部"}},
+        {"errcode": 0, "result": {"dept_id": 901, "name": "部" * 129}},
+    ],
+    ids=["forbidden", "not-found", "bad-json", "missing-id", "wrong-id", "string-id", "blank", "control", "too-long"],
+)
+async def test_department_lookup_failure_preserves_verified_identity(provider, wire, reply):
+    wire.detail["result"]["dept_id_list"] = [901]
+    wire.department = reply
+    identity = await provider.employee_identity("code")
+    assert (identity.enterprise_id, identity.stable_user_id, identity.name) == (
+        "ding-corp", "union-id", "林雨",
+    )
+    assert identity.department is None
+    assert len(wire.directory_requests) == 3
+
+
+async def test_department_transport_timeout_does_not_reject_verified_employee(
+    provider, wire, monkeypatch
+):
+    wire.detail["result"]["dept_id_list"] = [901]
+    connect = HTTPSConnection.connect
+
+    def timeout_on_department(connection):
+        if len(wire.directory_requests) == 2:
+            raise TimeoutError("synthetic department timeout")
+        connect(connection)
+
+    monkeypatch.setattr(HTTPSConnection, "connect", timeout_on_department)
+    identity = await provider.employee_identity("code")
+    assert identity.name == "林雨" and identity.department is None
 
 
 @pytest.mark.parametrize(

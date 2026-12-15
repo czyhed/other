@@ -9,9 +9,10 @@ from hashlib import sha256
 import httpx
 
 from ajazz_workbench.config import GatewayConfig
+from ajazz_workbench.contracts.gateway_governance import Protection
 from ajazz_workbench.contracts.gateway_v1 import TaskState, TokenUsage, ToolCall
 from ajazz_workbench.contracts.usage import UsageErrorCategory
-from ajazz_workbench.model_policy import magpie_client, magpie_error_category
+from ajazz_workbench.model_policy import gateway_usage, magpie_client, magpie_error_category
 
 
 @dataclass(frozen=True)
@@ -83,16 +84,21 @@ async def stream_text(
     tools: list[dict] | None = None,
     on_dispatch: Callable[[], None] | None = None,
     on_usage: Callable[[TokenUsage], None] | None = None,
+    protection: Protection | None = None,
 ) -> AsyncIterator[StreamPart]:
     calls = {}
     saw_text = False
     reason = None
     usage = None
+    invalid_usage = False
     stream_id = None
     try:
         async with (
             asyncio.timeout(120),
-            magpie_client(config, on_dispatch=on_dispatch) as client,
+            magpie_client(
+                config, on_dispatch=on_dispatch, protection=protection,
+                default_timeout=httpx.Timeout(30, connect=2),
+            ) as client,
             client.stream(
                 "POST",
                 "/v1/chat/completions",
@@ -108,7 +114,6 @@ async def stream_text(
                     "stream_options": {"include_usage": True},
                 },
                 headers={"Accept": "text/event-stream"},
-                timeout=httpx.Timeout(30, connect=2),
             ) as response,
         ):
             response.raise_for_status()
@@ -119,7 +124,7 @@ async def stream_text(
                 raise InvalidStream
             async for data in _events(response):
                 if data == "[DONE]":
-                    if reason not in ("stop", "tool_calls", "length") or usage is None:
+                    if reason not in ("stop", "tool_calls", "length"):
                         raise InvalidStream
                     if reason == "stop" and (not saw_text or calls):
                         raise InvalidStream
@@ -207,14 +212,16 @@ async def stream_text(
                         saw_text = True
                         yield StreamPart(TaskState.STREAMING, text)
                 if row.get("usage") is not None:
-                    if not reason:
+                    # Even a malformed receipt consumes the single final usage slot.
+                    if not reason or invalid_usage:
                         raise InvalidStream
-                    receipt = TokenUsage.model_validate(row["usage"])
-                    if on_usage is not None:
+                    receipt = gateway_usage(row["usage"])
+                    if receipt is not None and on_usage is not None:
                         on_usage(receipt)
                     if usage is not None:
                         raise InvalidStream
                     usage = receipt
+                    invalid_usage = receipt is None
     except (httpx.HTTPError, InvalidStream, ValueError, TimeoutError, RecursionError) as exc:
         yield StreamPart(
             TaskState.FEE_OR_RESULT_PENDING_VERIFICATION, error_category=stream_error_category(exc)

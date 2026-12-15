@@ -1,0 +1,153 @@
+{
+  "format": 1,
+  "source": "1/1",
+  "month": "2001-01",
+  "tables": {
+    "usage_calls": {
+      "rows": 2,
+      "sha256": "81528dd17ce8598415512d5ab2d93db010605589237879dffd924d7dedba78cd",
+      "columns": [
+        [
+          "enterprise_id",
+          "character varying(256)"
+        ],
+        [
+          "call_id",
+          "uuid"
+        ],
+        [
+          "employee_id",
+          "uuid"
+        ],
+        [
+          "department_id",
+          "uuid"
+        ],
+        [
+          "started_at",
+          "timestamp with time zone"
+        ],
+        [
+          "model_id",
+          "character varying(256)"
+        ],
+        [
+          "dispatched",
+          "boolean"
+        ],
+        [
+          "status",
+          "character varying"
+        ],
+        [
+          "duration_ms",
+          "bigint"
+        ],
+        [
+          "error_category",
+          "character varying"
+        ],
+        [
+          "input_tokens",
+          "bigint"
+        ],
+        [
+          "output_tokens",
+          "bigint"
+        ],
+        [
+          "total_tokens",
+          "bigint"
+        ],
+        [
+          "usage_status",
+          "character varying"
+        ],
+        [
+          "price_version",
+          "character varying(100)"
+        ],
+        [
+          "input_usd_per_million",
+          "numeric(18,8)"
+        ],
+        [
+          "output_usd_per_million",
+          "numeric(18,8)"
+        ],
+        [
+          "cost_usd",
+          "numeric(38,14)"
+        ],
+        [
+          "request_id",
+          "uuid"
+        ],
+        [
+          "queue_wait_ms",
+          "bigint"
+        ]
+      ]
+    },
+    "audit_log": {
+      "rows": 1,
+      "sha256": "61d253b51498807723712b08993374e675bf184a5207e1136b1011ab6d18f77c",
+      "columns": [
+        [
+          "id",
+          "bigint"
+        ],
+        [
+          "category",
+          "character varying"
+        ],
+        [
+          "action",
+          "character varying"
+        ],
+        [
+          "actor_id",
+          "character varying"
+        ],
+        [
+          "actor_role",
+          "character varying"
+        ],
+        [
+          "resource_type",
+          "character varying"
+        ],
+        [
+          "resource_id",
+          "character varying"
+        ],
+        [
+          "result",
+          "character varying"
+        ],
+        [
+          "detail_json",
+          "jsonb"
+        ],
+        [
+          "ip",
+          "character varying"
+        ],
+        [
+          "request_id",
+          "character varying"
+        ],
+        [
+          "created_at",
+          "timestamp with time zone"
+        ]
+      ]
+    }
+  },
+  "readback": {
+    "usage_legacy_null": 1,
+    "audit_legacy_null": 0,
+    "linked_pairs": 1,
+    "unknown_scope": 0
+  }
+}

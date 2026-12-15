@@ -1,0 +1,165 @@
+# Standalone rehearsal only. Start via release_preview.py; never overlay server Compose.
+x-store: &store
+  APP_ENV: test
+  DINGTALK_CORP_ID: audit11-local
+  REDIS_URL: redis://redis:6379/0
+  DATABASE_URL: postgresql+asyncpg://postgres@postgres/ajazz_workbench
+  AUDIT_ENABLED: 'true'
+x-owned: &owned
+  labels: {io.ajazz.preview.owner: '${RELEASE_OWNER:?use release_preview.py}'}
+x-service: &service
+  <<: *owned
+  restart: unless-stopped
+  pull_policy: never
+  logging: {driver: json-file, options: {max-size: 5m, max-file: '2'}}
+x-app: &app
+  <<: *service
+  image: ${RELEASE_IMAGE:?}
+  environment: *store
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+x-health: &health
+  interval: 5s
+  timeout: 4s
+  retries: 5
+  start_period: 15s
+x-ready: &ready
+  migrate: {condition: service_completed_successfully}
+  redis: {condition: service_healthy}
+services:
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    environment: {POSTGRES_HOST_AUTH_METHOD: trust, POSTGRES_DB: ajazz_workbench}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -U, postgres, -d, ajazz_workbench]
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, 'yes', --appendfsync, always, --maxmemory-policy, noeviction]
+    volumes: [redis:/data]
+    healthcheck:
+      <<: *health
+      test: [CMD, redis-cli, ping]
+  migrate:
+    <<: *app
+    restart: 'no'
+    command: [python, -I, -m, alembic, upgrade, head]
+    depends_on: {postgres: {condition: service_healthy}}
+  api:
+    <<: *app
+    command: [python, -I, -m, ajazz_workbench.projection_signals, api, 'release_fixture:app', --app-dir, /app/acceptance, --no-access-log, --no-proxy-headers, --uds, /run/web/api.sock, --ssl-certfile, /tls/server.pem, --ssl-keyfile, /tls/key.pem]
+    environment:
+      <<: *store
+      ADMIN_ORIGIN: https://127.0.0.1:${RELEASE_PORT:?}
+      ADMIN_ENTERPRISE_ID: audit11-local
+      ADMIN_LOCAL_ACCOUNTS_ENABLED: 'true'
+      ADMIN_SUPERUSER_USERNAME: release-super
+      ADMIN_SUPERUSER_PASSWORD_HASH: ${RELEASE_VERIFIER:?}
+      USAGE_VERSIONED_EVENTS_ENABLED: 'true'
+      USAGE_PRICE_SCHEDULE: ${RELEASE_PRICES:?}
+    volumes:
+      - web:/run/web
+      - ${RELEASE_STATE:?}/cert.pem:/tls/cert.pem:ro
+      - ${RELEASE_STATE}/server.pem:/tls/server.pem:ro
+      - ${RELEASE_STATE}/key.pem:/tls/key.pem:ro
+      - signals:/run/projection
+      - nas:/nas
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -I, /app/acceptance/release_health.py, api]
+    depends_on: *ready
+  edge:
+    <<: *app
+    # Desktop does not publish ports on internal bridges. Only this fixed Unix-socket
+    # relay sees the publishable bridge; it has no private network, key or store URL.
+    environment: {}
+    networks: [loopback]
+    ports: ['127.0.0.1:${RELEASE_PORT}:8000']
+    volumes:
+      - web:/run/web:ro
+      - ${RELEASE_STATE}/cert.pem:/tls/cert.pem:ro
+    user: '65534:65534'
+    read_only: true
+    command: [python, -I, /app/acceptance/release_edge.py]
+    depends_on: {api: {condition: service_healthy}}
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import urllib.request,ssl; urllib.request.urlopen('https://127.0.0.1:8000/api/v1/health/ready',context=ssl.create_default_context(cafile='/tls/cert.pem'),timeout=3).close()"]
+  backup-postgres:
+    <<: *owned
+    profiles: [operations]
+    image: postgres:16-alpine
+    pull_policy: never
+    labels:
+      io.ajazz.preview.owner: ${RELEASE_OWNER:?}
+      io.ajazz.audit.enterprise: audit11-local
+    volumes: [nas:/nas]
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        f=$$(mktemp /nas/schema-XXXXXX)
+        pg_dump -U postgres -h postgres --schema-only -Fc -f "$$f" ajazz_workbench
+        pg_restore --list "$$f" | grep -q 'TABLE public usage_calls'
+  usage-projection:
+    <<: *app
+    command: [python, -I, -m, ajazz_workbench.projection_signals, usage, --heartbeat, /run/projection/heartbeat]
+    volumes: [signals:/run/projection]
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -I, -m, ajazz_workbench.usage_projection, --healthcheck, /run/projection/heartbeat]
+    depends_on: *ready
+  audit-projection:
+    <<: *app
+    command: [python, -I, -m, ajazz_workbench.projection_signals, audit]
+    volumes: [signals:/run/projection]
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -I, /app/acceptance/release_health.py, audit]
+    depends_on: *ready
+  alert-receiver:
+    <<: *app
+    environment: {}
+    command: [python, -I, -m, ajazz_workbench.projection_receiver]
+    volumes: [receipts:/var/lib/alerts]
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1',21093),2).close()"]
+  projection-alerts:
+    <<: *app
+    network_mode: service:alert-receiver
+    environment:
+      DINGTALK_CORP_ID: audit11-local
+      REDIS_URL: redis://redis:6379/0
+      ALERT_INTERVAL_SECONDS: '2'
+      ALERT_HEARTBEAT_SECONDS: '15'
+    command: [python, -I, -m, ajazz_workbench.projection_alerts]
+    volumes: [signals:/run/projection:ro, alerts:/var/lib/alerts]
+    depends_on:
+      alert-receiver: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -I, /app/acceptance/release_health.py, monitor]
+networks:
+  default:
+    <<: *owned
+    internal: true
+  loopback:
+    <<: *owned
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: 'false'
+      com.docker.network.bridge.enable_icc: 'false'
+      com.docker.network.bridge.host_binding_ipv4: 127.0.0.1
+volumes:
+  web: *owned
+  pg: *owned
+  redis: *owned
+  nas: *owned
+  signals: *owned
+  receipts: *owned
+  alerts: *owned

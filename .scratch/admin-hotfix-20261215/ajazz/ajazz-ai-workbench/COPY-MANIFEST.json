@@ -1,0 +1,1154 @@
+{
+  "created_utc": "2026-12-04T03:31:08.402086+00:00",
+  "source": "$HOME/Downloads/hj/ajazz-ai-workbench",
+  "destination": "$HOME/Documents/New project/ajazz/ajazz-ai-workbench",
+  "operation": "copy; source retained; no git initialization",
+  "files": [
+    {
+      "path": ".gitignore",
+      "bytes": 134,
+      "sha256": "90dc9db6d2b8d37effcb53449eb20e64bf6b38e7a2a6f54badfb5b2ddb6c0707"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/Dockerfile",
+      "bytes": 420,
+      "sha256": "d0730d8c927c4886ace3a29f98189abce712b6f7f50dfab4e4a42c7aefdc4ca8"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/alembic.ini",
+      "bytes": 628,
+      "sha256": "e8dbce4b44a8ae48955b198dac5042e5f7418250e79083cd71e8634d96e9e38a"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/__init__.py",
+      "bytes": 49,
+      "sha256": "e2dfdcaf386b2ee9befa8ca8c14331b63053cd4b56a7ba114c5db67b012f246e"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/admin_password.py",
+      "bytes": 830,
+      "sha256": "0beda5289bd2667ffb763855ed89b5220a515316dcc1bf4e6d1a882be2f850d9"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/router.py",
+      "bytes": 215,
+      "sha256": "7c0453210d54b3f1695036ae5217a0a0da614a6fdcb137be3f767373753652d5"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/admin_auth.py",
+      "bytes": 9028,
+      "sha256": "b26c99be2e3eb520ab185c4074d5caf056c5bde0ed981993c506aa33aeca82a8"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/admin_roster.py",
+      "bytes": 6654,
+      "sha256": "9c1c0cc126f4f169f805c163b2a9981da82b2e9a3caebc72caa0c2c52ffa9fc6"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/bootstrap.py",
+      "bytes": 992,
+      "sha256": "9d1d52b0064f0564a7c55c26ee2746546f6a01f817ad6623ea1b4adcb74a1576"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/company_skills.py",
+      "bytes": 5963,
+      "sha256": "778db768cc04924d28ba74e2ebebdcc6d12ef26b74edb906b3b178e9e74ec831"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/employee_inference.py",
+      "bytes": 3775,
+      "sha256": "6e697c03530951ded18c0e20263382ad91cd216920bb8cf9617fd1f2f8ba8676"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/health.py",
+      "bytes": 1305,
+      "sha256": "57487f0cf5f3f7e91e30ff02c164b464305421d906ee140cdc3c86b4a808c623"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/workbench_auth.py",
+      "bytes": 21382,
+      "sha256": "109ca99c61582a1d490e36a9026d981c161c8431792bd29bcb58b1cafef53096"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/auth_store.py",
+      "bytes": 3168,
+      "sha256": "1f06646884a066afab224ae2a447957dccbe80a321d4e56d2838fd845db902a4"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/cache.py",
+      "bytes": 310,
+      "sha256": "b1c3997f90c091b8c129bff547ef5b33e6218ceff93141f3f421375a25976060"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/company_skills.py",
+      "bytes": 4662,
+      "sha256": "cef73fee5e3d3cfd714a9297c84c52a85e7cc38e437ca0f14d10dc3a525d0385"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/config.py",
+      "bytes": 4135,
+      "sha256": "43981b7990fdd08a4a81e080eddbf41bd3a36c050b2df4c5f6ff9b83cff48512"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/contracts/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/contracts/company_skills.py",
+      "bytes": 1022,
+      "sha256": "495a9448950f9796ccb63d1dc24e186af45521d4e6714063b85df5b22c304a68"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/contracts/gateway_v1.py",
+      "bytes": 6851,
+      "sha256": "4ddef7592b20c26e05c00d0480f7aac4bc4f018d95d352178e303989c29a412e"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/contracts/model_policy.py",
+      "bytes": 745,
+      "sha256": "f1bf485a555ed0e69ee0753a0847ef3911f8fb28689e7bf7f4ef4849d87e3a64"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/contracts/public_web_call.py",
+      "bytes": 986,
+      "sha256": "7b12356149a80017a2817ea6efc42beae8e99e41f538d05fc7d8bfc1ce742581"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/contracts/workbench_auth.py",
+      "bytes": 1568,
+      "sha256": "aee28eabd11ec0e364bdeee1dc446dd7b75efdc3afec69f036f88a278cf7579f"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/db.py",
+      "bytes": 674,
+      "sha256": "dcae39d2cc6e7df6c9175f3322e4a421ebbf8e01e4b30c670fde9156d4a432aa"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/dingtalk.py",
+      "bytes": 7607,
+      "sha256": "fba6aa6677a7a584691fe6da8f268c46c0511c13cf37dd92e95d990cb1b8043f"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/effective_gateway_policy.py",
+      "bytes": 502,
+      "sha256": "eb58deaedcc3628b9eccc2551e84db5a1ad48cf508a59b9c5f6e3e978cf66983"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/gateway_calls.py",
+      "bytes": 13002,
+      "sha256": "3a62976031d420e9385c1d89fb21f546c984c61423ddb33d5fda46536c78f8c5"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/gateway_deployment.py",
+      "bytes": 11071,
+      "sha256": "3596d2cc615961883b6446650646effe75ddadbd0415897a665568fbef0b06bd"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/hermes_chat.py",
+      "bytes": 6248,
+      "sha256": "4402c07cf768207f7365a3206d76f530fd705a0d00d53bba43029d3161229a97"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/magpie_stream.py",
+      "bytes": 8304,
+      "sha256": "2486178956b36cba50dbd246933e0ef595a8f8411099b4f3e33c75d3d3c7d653"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/main.py",
+      "bytes": 4810,
+      "sha256": "edf49d7b0a05979f71c3255570484820e685e16a55ccfc0759173fe46f8f771b"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/middleware/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/middleware/auth_access_log.py",
+      "bytes": 658,
+      "sha256": "09405075a7f3a127841c79ee1c1c7630be2b5be27dbeac9f78e943f588c0d8fd"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/middleware/request_id.py",
+      "bytes": 798,
+      "sha256": "b7037f4124343b5c222309ca91b16563a82131469ad000352aecd41d2289db0f"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/model_policy.py",
+      "bytes": 6870,
+      "sha256": "bfb72c91b319e5b45d9e8ca09bd0b6b64c2c7f7a1b7eb479c8f179f868eafcef"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/models/__init__.py",
+      "bytes": 326,
+      "sha256": "52862b8a722e5c3137308bb0fed0389ada2764fcefbfbdbda13bdcc8cd1f2122"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/models/base.py",
+      "bytes": 83,
+      "sha256": "987edfd9dfe38b2c49492c7d1a4e774015d16b72e2281b018e4160be6b47d560"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/models/company_skill.py",
+      "bytes": 1249,
+      "sha256": "22983851fdf57e35327ae23e1952dcd1e5e8e6f1ae86b71a173c995f159f5304"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/models/roster.py",
+      "bytes": 2309,
+      "sha256": "e514ab127bcc417be2a34aa9e8cedbb521909531acc7711d0f48473fcb7d5b7d"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/public_web.py",
+      "bytes": 17666,
+      "sha256": "bb0f9d322745c2f8a64b66b08cd7e0fb1b5790e526c90cc993a7645e1d29bb85"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/repositories/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/repositories/roster.py",
+      "bytes": 5693,
+      "sha256": "88099dd4bde37557fac8dc4ea2be3711d8a38f48b18bbe1c9104eab69a4a47b6"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/env.py",
+      "bytes": 1621,
+      "sha256": "78e1c35474c3a5b0d11c669af620f47288cdc699bdf830ac8832bdfbd0f5b94f"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/script.py.mako",
+      "bytes": 595,
+      "sha256": "54673b9e86c4fed83476824deac8095ab22b1a5406a234ca62ecc9448076ce32"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/versions/0001_roster_identity.py",
+      "bytes": 2167,
+      "sha256": "bf6e5513279386d4e0885911ad8826d24ada8e8543aa2b190b8268e6a20bae06"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/versions/0002_identity_verification.py",
+      "bytes": 559,
+      "sha256": "b4b81afe9ac3c1127f6ad06f29f67e541fc3e25e98cb3794b4e489f4f1c1f53e"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/versions/0003_company_skills.py",
+      "bytes": 2144,
+      "sha256": "70bce00649be513439f197dc288d884bfebbb19cbed2ac04c8b098a8a8eb54bd"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/versions/0004_employee_auth_generation.py",
+      "bytes": 2187,
+      "sha256": "7945171aa28a280effc0e388823f33a5438fa81218674a6b3e22f55742dbaff0"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/versions/0005_merge_auth_and_skills.py",
+      "bytes": 297,
+      "sha256": "3b236356998d7950c1005ccd8ba83ec08de5960e268150727479fbe56f4ab940"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/pyproject.toml",
+      "bytes": 485,
+      "sha256": "eef00a0eed3bbce8c966cdbaf62aec95846f6f7786523f26d6829b1e8d07ef13"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/requirements-dev.txt",
+      "bytes": 73,
+      "sha256": "b2f971892623960b98d6365a11ef4953f03d210f98d6612ae82d6b309bc19d7e"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/requirements.txt",
+      "bytes": 208,
+      "sha256": "d21180d57dfdc0e5d44c5a5a423a9d6d3eba76c37f396c11b1fdd8a8d3737060"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/conftest.py",
+      "bytes": 182,
+      "sha256": "e4b0a24249379a4ebb8c5da4088d2e6396d4513438535c21e48116c3d5edc1c8"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_admin.py",
+      "bytes": 13368,
+      "sha256": "66dc1fa8a505716231925732e2a437901554ca7fc22d67912bb6d603d26fdce7"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_admin_error_boundary.py",
+      "bytes": 1035,
+      "sha256": "b3390ab689340c5d4301a52a5ffb1e0d9a03b383b2a69dcccb89a270dc0aad91"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_app.py",
+      "bytes": 1983,
+      "sha256": "ff58f3ffabac8f28ca0f12b7ef12750170be78baff32fabb904dd7231c882540"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_auth_boundary.py",
+      "bytes": 1511,
+      "sha256": "087422ef233c2c9330ee0a63b4caabf9b010916f5bc307eba6078c687f78fdb1"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_auth_local_services.py",
+      "bytes": 20124,
+      "sha256": "a535b095e460429b1fe1b439a4ccfce76338683acd9adffcb44b4bf516b2f8f6"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_company_skill_routes.py",
+      "bytes": 8863,
+      "sha256": "40e6640c9e110cbd7d28592bec1f200e4c3afa1a17b09e5805683376c674aa16"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_company_skills.py",
+      "bytes": 2489,
+      "sha256": "200ad6add21f7a2947031d7826007732f2e7a3d61beb76bc28e71d8effe2eb34"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_config.py",
+      "bytes": 1146,
+      "sha256": "d42676b7234330e901a2998e1d5f837483a02c65538528b477127f3b73508aac"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_default_employee_policy.py",
+      "bytes": 3732,
+      "sha256": "0ad527d218bd44368dc4880aacd9d7df5dff617ac2db278482fea7015d0416e6"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_deployment_config.py",
+      "bytes": 1991,
+      "sha256": "e97814d8c3324be2ef2bd5d0cbcc25ed3221c7240ec61cf409f39724d68a6cda"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_dingtalk.py",
+      "bytes": 9183,
+      "sha256": "e5216c2e3b82379f9ebd45fb2c0ead3171ea5e86aa6f863e1a4b89bf5c9784e7"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_employee_chat_replay.py",
+      "bytes": 3175,
+      "sha256": "fdc5155f30fd7d21d7bf6c40486433dfd37768c3b860206a02203911563c59b3"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_employee_inference.py",
+      "bytes": 9657,
+      "sha256": "9dbae95d567687d8c7ee4ae73da9ceffd1da5053ed2a5b93314cd32c30a80a8f"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_employee_web_route.py",
+      "bytes": 6378,
+      "sha256": "e019ba767b3c9bc7dd3aaa0d99b9601321951ec98a2280c70a028e6d524a9d97"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_gateway_agent.py",
+      "bytes": 6533,
+      "sha256": "46f766b604767da796886a20d4151266d596785340718222e22708fb5ff34dbe"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_gateway_calls.py",
+      "bytes": 9879,
+      "sha256": "aca88f69367155eba2337a54278f6debe65b713523ce6610e5f419735b4e2706"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_gateway_contract.py",
+      "bytes": 1596,
+      "sha256": "eadfc51767c9efb4ad8b3872c9959774cead92f59767555a49f2128e06555c56"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_gateway_deployment.py",
+      "bytes": 10749,
+      "sha256": "f92aab5e6fe809949457f78c90fb77f2873bebe909437fab2515e27b242b73a8"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_gateway_stream.py",
+      "bytes": 5862,
+      "sha256": "ec7dd54b46b9e5f0b4c3baf23cac3a35970ba6d9c0fadf0d090ed334234ecb6f"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_health.py",
+      "bytes": 3388,
+      "sha256": "1f30c7d4651a3e035c724995f9526145fb13ffa853a784e3eb3f2c8cd4bd00fa"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_http_errors.py",
+      "bytes": 750,
+      "sha256": "1fdc799a8d5d28c389a96b3a0b2c2b588f4a0b0b5d6ed3541aa5c7409fbe806e"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_identity_verification_migration.py",
+      "bytes": 2846,
+      "sha256": "4d16b71c97fbfb7a4e228b0f848ffebaa76ce4e762105f9db37cdb08a4afe444"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_lifespan.py",
+      "bytes": 2079,
+      "sha256": "c26c39d2862b87bbbfe30621d6926f81edf96c2ad552f506d1f138143a8824ec"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_migration_config.py",
+      "bytes": 693,
+      "sha256": "d54cf7e30631c1cfc5e5e25681128af82dbe9773879590c81509ed4cbd17fb36"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_public_web.py",
+      "bytes": 25592,
+      "sha256": "b0258e07a41eae67025a3f6b81b2a6cf88c3501d3d9511a52c5283ecb0f8a00d"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_roster.py",
+      "bytes": 11712,
+      "sha256": "376a4e8e6e535073a13345a608b6c6fe6e397e6e239095f06a0352d9cd53077a"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/test_workbench_auth.py",
+      "bytes": 25553,
+      "sha256": "da69b9f8788fba08d34a73099d53cfd01b1d6b590409bda88c9c0ad53f054e0d"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/deploy/acceptance/stream_fixture_api.py",
+      "bytes": 4368,
+      "sha256": "2628e40fd825a51584d1297464e282d33a2485748a2f91fc84ba52ba204e85c7"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/deploy/docker-compose.yml",
+      "bytes": 1847,
+      "sha256": "85a384d29e76c3dcc9f096221a6cf8b25fce25ebf57794f3935d28ae680fe811"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate-af33be5fb153.tar.gz",
+      "bytes": 43762,
+      "sha256": "af33be5fb153b35e58715877b7cbfaa2784df4abb8df55a0cd03e2ec95e0a7e6"
+    },
+    {
+      "path": ".scratch/v2-backend-release/fastapi-v2-464e0fcad681.tar.gz",
+      "bytes": 30502,
+      "sha256": "464e0fcad681a48c1540fa1dc7987aeb90e82d33021fe8029a598a4a5abcb0a5"
+    },
+    {
+      "path": "AGENT.md",
+      "bytes": 5154,
+      "sha256": "eb562662c0f177af2c675cd21c7fc88f43f52b7176c7836afe03b6f6c422dbbb"
+    },
+    {
+      "path": "CLAUDE.md",
+      "bytes": 509,
+      "sha256": "ff4cc3a19edf0725213b29273062b8f9409367e77506a818ec899402d0b6243a"
+    },
+    {
+      "path": "README.md",
+      "bytes": 8066,
+      "sha256": "540b9b8064a7d4476a5ad8b237efbf8bdb382ba8cf8e19295ab8dba7244c50f8"
+    },
+    {
+      "path": "backend/.env.example",
+      "bytes": 1297,
+      "sha256": "7150e4e4f0db187e4e0fadde0e92d5115471eea9f35bfd73204d35e24839db72"
+    },
+    {
+      "path": "backend/Dockerfile",
+      "bytes": 420,
+      "sha256": "d0730d8c927c4886ace3a29f98189abce712b6f7f50dfab4e4a42c7aefdc4ca8"
+    },
+    {
+      "path": "backend/README.md",
+      "bytes": 15109,
+      "sha256": "91e8228a808d71ea5b587607f7da1a4ddbcb381b9881f302e661fb6bcfec40b3"
+    },
+    {
+      "path": "backend/alembic.ini",
+      "bytes": 628,
+      "sha256": "e8dbce4b44a8ae48955b198dac5042e5f7418250e79083cd71e8634d96e9e38a"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/__init__.py",
+      "bytes": 49,
+      "sha256": "e2dfdcaf386b2ee9befa8ca8c14331b63053cd4b56a7ba114c5db67b012f246e"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/admin_password.py",
+      "bytes": 830,
+      "sha256": "0beda5289bd2667ffb763855ed89b5220a515316dcc1bf4e6d1a882be2f850d9"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/router.py",
+      "bytes": 215,
+      "sha256": "7c0453210d54b3f1695036ae5217a0a0da614a6fdcb137be3f767373753652d5"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/admin_auth.py",
+      "bytes": 9028,
+      "sha256": "b26c99be2e3eb520ab185c4074d5caf056c5bde0ed981993c506aa33aeca82a8"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/admin_roster.py",
+      "bytes": 6654,
+      "sha256": "9c1c0cc126f4f169f805c163b2a9981da82b2e9a3caebc72caa0c2c52ffa9fc6"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/bootstrap.py",
+      "bytes": 992,
+      "sha256": "9d1d52b0064f0564a7c55c26ee2746546f6a01f817ad6623ea1b4adcb74a1576"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/employee_inference.py",
+      "bytes": 3775,
+      "sha256": "6e697c03530951ded18c0e20263382ad91cd216920bb8cf9617fd1f2f8ba8676"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/health.py",
+      "bytes": 1305,
+      "sha256": "57487f0cf5f3f7e91e30ff02c164b464305421d906ee140cdc3c86b4a808c623"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/workbench_auth.py",
+      "bytes": 19394,
+      "sha256": "3fd103f2bdb15d6c8a7f2251f14f8a2a30a72d5b48840b455100822ef9f84fd0"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/auth_store.py",
+      "bytes": 3168,
+      "sha256": "1f06646884a066afab224ae2a447957dccbe80a321d4e56d2838fd845db902a4"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/cache.py",
+      "bytes": 310,
+      "sha256": "b1c3997f90c091b8c129bff547ef5b33e6218ceff93141f3f421375a25976060"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/config.py",
+      "bytes": 2779,
+      "sha256": "d46705c3a71947974718bcaf4c3d0c6b884ce54ebc7322c0147659aefd39037c"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/contracts/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/contracts/gateway_v1.py",
+      "bytes": 2064,
+      "sha256": "2940ad30403296a83ff8ba3c6cb8f5d3c7fd0fa128fbd4db2153f4aeabd7d593"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/contracts/model_policy.py",
+      "bytes": 745,
+      "sha256": "f1bf485a555ed0e69ee0753a0847ef3911f8fb28689e7bf7f4ef4849d87e3a64"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/contracts/workbench_auth.py",
+      "bytes": 1568,
+      "sha256": "aee28eabd11ec0e364bdeee1dc446dd7b75efdc3afec69f036f88a278cf7579f"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/db.py",
+      "bytes": 674,
+      "sha256": "dcae39d2cc6e7df6c9175f3322e4a421ebbf8e01e4b30c670fde9156d4a432aa"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/dingtalk.py",
+      "bytes": 7607,
+      "sha256": "fba6aa6677a7a584691fe6da8f268c46c0511c13cf37dd92e95d990cb1b8043f"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/effective_gateway_policy.py",
+      "bytes": 502,
+      "sha256": "eb58deaedcc3628b9eccc2551e84db5a1ad48cf508a59b9c5f6e3e978cf66983"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/gateway_calls.py",
+      "bytes": 7696,
+      "sha256": "9b12762ac9d31688956f8bde500ad067f65bb949123baa4f8626ccb8450f424e"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/gateway_deployment.py",
+      "bytes": 9227,
+      "sha256": "649b85eddd25c9f65c4807e5a808a35db77e492ec421cbd09a67f8d4fba5bc99"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/hermes_chat.py",
+      "bytes": 6248,
+      "sha256": "4402c07cf768207f7365a3206d76f530fd705a0d00d53bba43029d3161229a97"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/magpie_stream.py",
+      "bytes": 5535,
+      "sha256": "edf8d9f251c63faad351bc5a159d7ecd5466c1d911b565b6565e7385b16effd2"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/main.py",
+      "bytes": 4450,
+      "sha256": "a27edf15a6ce2fa11a6605c3824294f5ee1c5fba330fc3018d5ed8247b90850a"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/middleware/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/middleware/auth_access_log.py",
+      "bytes": 658,
+      "sha256": "09405075a7f3a127841c79ee1c1c7630be2b5be27dbeac9f78e943f588c0d8fd"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/middleware/request_id.py",
+      "bytes": 798,
+      "sha256": "b7037f4124343b5c222309ca91b16563a82131469ad000352aecd41d2289db0f"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/model_policy.py",
+      "bytes": 6390,
+      "sha256": "1398e46d281e1cf8d8f998f82212b6cddeb77967b06996e21f2980d3e5a0c5d5"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/models/__init__.py",
+      "bytes": 234,
+      "sha256": "57193b645981309aef04907c010a1e4ddf288199fcc16f855aaf47d985a919f4"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/models/base.py",
+      "bytes": 83,
+      "sha256": "987edfd9dfe38b2c49492c7d1a4e774015d16b72e2281b018e4160be6b47d560"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/models/roster.py",
+      "bytes": 2309,
+      "sha256": "e514ab127bcc417be2a34aa9e8cedbb521909531acc7711d0f48473fcb7d5b7d"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/repositories/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/repositories/roster.py",
+      "bytes": 5693,
+      "sha256": "88099dd4bde37557fac8dc4ea2be3711d8a38f48b18bbe1c9104eab69a4a47b6"
+    },
+    {
+      "path": "backend/migrations/env.py",
+      "bytes": 1621,
+      "sha256": "78e1c35474c3a5b0d11c669af620f47288cdc699bdf830ac8832bdfbd0f5b94f"
+    },
+    {
+      "path": "backend/migrations/script.py.mako",
+      "bytes": 595,
+      "sha256": "54673b9e86c4fed83476824deac8095ab22b1a5406a234ca62ecc9448076ce32"
+    },
+    {
+      "path": "backend/migrations/versions/.gitkeep",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "backend/migrations/versions/0001_roster_identity.py",
+      "bytes": 2167,
+      "sha256": "bf6e5513279386d4e0885911ad8826d24ada8e8543aa2b190b8268e6a20bae06"
+    },
+    {
+      "path": "backend/migrations/versions/0002_identity_verification.py",
+      "bytes": 559,
+      "sha256": "b4b81afe9ac3c1127f6ad06f29f67e541fc3e25e98cb3794b4e489f4f1c1f53e"
+    },
+    {
+      "path": "backend/migrations/versions/0004_employee_auth_generation.py",
+      "bytes": 2187,
+      "sha256": "7945171aa28a280effc0e388823f33a5438fa81218674a6b3e22f55742dbaff0"
+    },
+    {
+      "path": "backend/pyproject.toml",
+      "bytes": 485,
+      "sha256": "eef00a0eed3bbce8c966cdbaf62aec95846f6f7786523f26d6829b1e8d07ef13"
+    },
+    {
+      "path": "backend/requirements-dev.txt",
+      "bytes": 73,
+      "sha256": "b2f971892623960b98d6365a11ef4953f03d210f98d6612ae82d6b309bc19d7e"
+    },
+    {
+      "path": "backend/requirements.txt",
+      "bytes": 174,
+      "sha256": "aa6917514f8de1d66f037a44f4c8133435e7e92c83f3559865c4961d38bfcb14"
+    },
+    {
+      "path": "backend/tests/conftest.py",
+      "bytes": 155,
+      "sha256": "1de89992423336fe8565e382b1141db3491b1aa0c461794e3ee8ad51d38f30de"
+    },
+    {
+      "path": "backend/tests/test_admin.py",
+      "bytes": 13368,
+      "sha256": "66dc1fa8a505716231925732e2a437901554ca7fc22d67912bb6d603d26fdce7"
+    },
+    {
+      "path": "backend/tests/test_admin_error_boundary.py",
+      "bytes": 1035,
+      "sha256": "b3390ab689340c5d4301a52a5ffb1e0d9a03b383b2a69dcccb89a270dc0aad91"
+    },
+    {
+      "path": "backend/tests/test_app.py",
+      "bytes": 1983,
+      "sha256": "ff58f3ffabac8f28ca0f12b7ef12750170be78baff32fabb904dd7231c882540"
+    },
+    {
+      "path": "backend/tests/test_auth_boundary.py",
+      "bytes": 1511,
+      "sha256": "087422ef233c2c9330ee0a63b4caabf9b010916f5bc307eba6078c687f78fdb1"
+    },
+    {
+      "path": "backend/tests/test_auth_local_services.py",
+      "bytes": 20075,
+      "sha256": "24f7c2a02d900e6b73d470d57835a9ff97f7d812018b23a753711780507939e4"
+    },
+    {
+      "path": "backend/tests/test_config.py",
+      "bytes": 1146,
+      "sha256": "d42676b7234330e901a2998e1d5f837483a02c65538528b477127f3b73508aac"
+    },
+    {
+      "path": "backend/tests/test_dingtalk.py",
+      "bytes": 9183,
+      "sha256": "e5216c2e3b82379f9ebd45fb2c0ead3171ea5e86aa6f863e1a4b89bf5c9784e7"
+    },
+    {
+      "path": "backend/tests/test_employee_chat_replay.py",
+      "bytes": 3175,
+      "sha256": "fdc5155f30fd7d21d7bf6c40486433dfd37768c3b860206a02203911563c59b3"
+    },
+    {
+      "path": "backend/tests/test_employee_inference.py",
+      "bytes": 9657,
+      "sha256": "9dbae95d567687d8c7ee4ae73da9ceffd1da5053ed2a5b93314cd32c30a80a8f"
+    },
+    {
+      "path": "backend/tests/test_gateway_calls.py",
+      "bytes": 9879,
+      "sha256": "aca88f69367155eba2337a54278f6debe65b713523ce6610e5f419735b4e2706"
+    },
+    {
+      "path": "backend/tests/test_gateway_contract.py",
+      "bytes": 1596,
+      "sha256": "eadfc51767c9efb4ad8b3872c9959774cead92f59767555a49f2128e06555c56"
+    },
+    {
+      "path": "backend/tests/test_gateway_deployment.py",
+      "bytes": 10520,
+      "sha256": "920a7b8100dc337eeb3c8b90536bec2832c52e21e4779f952563d3c53d8f72e5"
+    },
+    {
+      "path": "backend/tests/test_gateway_stream.py",
+      "bytes": 4571,
+      "sha256": "84576184032255ef1da49ca97c24a7d9104654ca03dac255c02f2599cba95cac"
+    },
+    {
+      "path": "backend/tests/test_health.py",
+      "bytes": 3388,
+      "sha256": "1f30c7d4651a3e035c724995f9526145fb13ffa853a784e3eb3f2c8cd4bd00fa"
+    },
+    {
+      "path": "backend/tests/test_http_errors.py",
+      "bytes": 750,
+      "sha256": "1fdc799a8d5d28c389a96b3a0b2c2b588f4a0b0b5d6ed3541aa5c7409fbe806e"
+    },
+    {
+      "path": "backend/tests/test_identity_verification_migration.py",
+      "bytes": 2846,
+      "sha256": "4d16b71c97fbfb7a4e228b0f848ffebaa76ce4e762105f9db37cdb08a4afe444"
+    },
+    {
+      "path": "backend/tests/test_lifespan.py",
+      "bytes": 2079,
+      "sha256": "c26c39d2862b87bbbfe30621d6926f81edf96c2ad552f506d1f138143a8824ec"
+    },
+    {
+      "path": "backend/tests/test_migration_config.py",
+      "bytes": 693,
+      "sha256": "d54cf7e30631c1cfc5e5e25681128af82dbe9773879590c81509ed4cbd17fb36"
+    },
+    {
+      "path": "backend/tests/test_roster.py",
+      "bytes": 11712,
+      "sha256": "376a4e8e6e535073a13345a608b6c6fe6e397e6e239095f06a0352d9cd53077a"
+    },
+    {
+      "path": "backend/tests/test_workbench_auth.py",
+      "bytes": 25553,
+      "sha256": "da69b9f8788fba08d34a73099d53cfd01b1d6b590409bda88c9c0ad53f054e0d"
+    },
+    {
+      "path": "deploy/acceptance/stream_chain.py",
+      "bytes": 12687,
+      "sha256": "f4894afca2c493274e88ef28fb30ce50c2a83467c9ca90f8dfd647d0f0702006"
+    },
+    {
+      "path": "deploy/acceptance/stream_fixture_api.py",
+      "bytes": 4368,
+      "sha256": "2628e40fd825a51584d1297464e282d33a2485748a2f91fc84ba52ba204e85c7"
+    },
+    {
+      "path": "deploy/acceptance/stream_http_probe.py",
+      "bytes": 4462,
+      "sha256": "798ffa5f9def6c95bd343c56d93d67b9df54d03db96d75a6594af6b3a893fa80"
+    },
+    {
+      "path": "deploy/docker-compose.yml",
+      "bytes": 1731,
+      "sha256": "68247413799043465c1c07531057a8fb9e8f1df9e0189dc73f109c9e3236f376"
+    },
+    {
+      "path": "deploy/macos/README.md",
+      "bytes": 3635,
+      "sha256": "4808e6c951c546c36c07591bdfc1342f6b163fce19bd52b6b2d386ae16fb27ab"
+    },
+    {
+      "path": "deploy/macos/assemble.py",
+      "bytes": 8671,
+      "sha256": "ff31decce80f55c3b80b365780af9c15caa99d531d285082e24c005f19001d66"
+    },
+    {
+      "path": "deploy/macos/bundle-host.mjs",
+      "bytes": 959,
+      "sha256": "809fed27b1eb3374b570c8bc16a181bb87976be4eb0aa15d6e06bbd18627c0f1"
+    },
+    {
+      "path": "deploy/macos/bundle-host.test.mjs",
+      "bytes": 1869,
+      "sha256": "5ebca4ca31f3115b16279f62f11b42b3b0c4965c1f9ffb3e7020bf1c8923a79c"
+    },
+    {
+      "path": "deploy/macos/test_assemble.py",
+      "bytes": 15601,
+      "sha256": "a9473c9daacc8c09cb5c2890b8cc41048372c1f39084f67cbaeec3163a789f27"
+    },
+    {
+      "path": "deploy/server/.env.example",
+      "bytes": 608,
+      "sha256": "b5eff1c72af1da054b2e309d699fdf01bf6416203bbbe7a849eca3d998f922c4"
+    },
+    {
+      "path": "deploy/server/.gitignore",
+      "bytes": 34,
+      "sha256": "d8b390a7fe201a1d2007222effe14506e2de81cf599c27fb4c8bcc610af9a04b"
+    },
+    {
+      "path": "deploy/server/README.md",
+      "bytes": 19962,
+      "sha256": "d301fa6d81839d404c1329321dfbb9de4eb9ea517eadfb71e5d95205696ac5d5"
+    },
+    {
+      "path": "deploy/server/api.env.example",
+      "bytes": 1334,
+      "sha256": "6220a03f6cd5ad463ed08c4c18e0f4b7cded34773316ce793be2f4f6ffc4d111"
+    },
+    {
+      "path": "deploy/server/check_config.py",
+      "bytes": 2456,
+      "sha256": "1755b051d7a13b2deea4c5ae0428ec5b04a3a95f3d27d50071543d88f92a1447"
+    },
+    {
+      "path": "deploy/server/compose.yaml",
+      "bytes": 4928,
+      "sha256": "56496206f5bbe14d9d1776f6bf68f9ae8b200b70fc3497dc6e0788b45e4c3426"
+    },
+    {
+      "path": "deploy/server/gateway-deployment.json.example",
+      "bytes": 612,
+      "sha256": "10f20811ad74e2e1da14e881e2a4805ffc46d1e67f94be9fbefddef6d6d30db5"
+    },
+    {
+      "path": "deploy/server/magpie-providers.json.example",
+      "bytes": 334,
+      "sha256": "8421cbf23ebab56d9f984d1914f71466faf9891ab2f717d8af0ea45bbdd5fdac"
+    },
+    {
+      "path": "deploy/server/magpie-settings.json.example",
+      "bytes": 316,
+      "sha256": "a6cab47bada6f43faaa28cb59e8280876ae851b131e9ecfa4ddef3129c4b82f7"
+    },
+    {
+      "path": "deploy/server/redis.conf.example",
+      "bytes": 302,
+      "sha256": "a676cff4dc8c7ab1c02ecb2f219faf9edeff5db319160c78d8950b778ce612b3"
+    },
+    {
+      "path": "deploy/server/test_check_config.py",
+      "bytes": 2731,
+      "sha256": "d131f753ed94bafab460ec5cf2e72422c51fbdaccaadea92d2656fcce346dd71"
+    },
+    {
+      "path": "docs/phase-1-acceptance.md",
+      "bytes": 5440,
+      "sha256": "f34167529d55706bb4dce8cdd99f73fc80cc294278a5e1d25713fffd45de8ac8"
+    },
+    {
+      "path": "docs/phase-2-integration-files.json",
+      "bytes": 23491,
+      "sha256": "11740ee8ec7c82430cace19b4352e0d30989cf7142655f45c247d75270bdc8d1"
+    },
+    {
+      "path": "docs/phase-2-integration.md",
+      "bytes": 7761,
+      "sha256": "634edcbe98e1273680aa89cf66f60cfbbb840b3e05e9c24e5c099921e951982b"
+    },
+    {
+      "path": "docs/phase-2-source-runtime.md",
+      "bytes": 2755,
+      "sha256": "2dba9f6df8e394b4ddfb04c78f54eaa6485b8e60b62267554989a7dc57b7e305"
+    },
+    {
+      "path": "frontend/admin-web/index.html",
+      "bytes": 361,
+      "sha256": "59be3f320048152d7ba6afe70b42e7acc3044620d2adc36d2da20f84d8b47f34"
+    },
+    {
+      "path": "frontend/admin-web/package.json",
+      "bytes": 497,
+      "sha256": "fc6f8fe8e05e93f91cb4388cc4414bda412cbf71d995e910279391be22a165d1"
+    },
+    {
+      "path": "frontend/admin-web/src/App.tsx",
+      "bytes": 17346,
+      "sha256": "d653c472dcc840224c62c56d28b58f3392909a879101a396f373a2209a1d5133"
+    },
+    {
+      "path": "frontend/admin-web/src/EmployeesPage.tsx",
+      "bytes": 11737,
+      "sha256": "8cb9c6e9d18f0cd7706cbf8fa7ccf306b7c7f3aa4defb8a5f4fe20d1fa4de1e2"
+    },
+    {
+      "path": "frontend/admin-web/src/main.tsx",
+      "bytes": 263,
+      "sha256": "9b7f79bc769ecb3dfed656f9487e009be7021fab53979c6a5fb658b92f3b2aaa"
+    },
+    {
+      "path": "frontend/admin-web/src/rosterApi.ts",
+      "bytes": 3777,
+      "sha256": "199bdcea839a265b2b0f7baae6d96ccb2e058ac322f17bfb1e2fada91daf8cc3"
+    },
+    {
+      "path": "frontend/admin-web/src/styles.css",
+      "bytes": 18488,
+      "sha256": "e7d94ac0d3115c93e2a0c475ab0c37667a9606b7c093aefebe850fd4bdd644f3"
+    },
+    {
+      "path": "frontend/admin-web/src/useAdminSession.ts",
+      "bytes": 2327,
+      "sha256": "46747740a2393d540ebe1a9638c587c84a50a0d5cbf3ee536040b8463648d5c0"
+    },
+    {
+      "path": "frontend/admin-web/src/vite-env.d.ts",
+      "bytes": 38,
+      "sha256": "65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5"
+    },
+    {
+      "path": "frontend/admin-web/tests/roster.cjs",
+      "bytes": 10049,
+      "sha256": "5355b73f2d0bd26ed8cd6f72fb160c36d48986319bfd55be7c1614427ea7c49a"
+    },
+    {
+      "path": "frontend/admin-web/tsconfig.json",
+      "bytes": 242,
+      "sha256": "6b50cf75193bf57aeee2e4761a5be74840a18d19ee88629df9c953fdbf3fefb9"
+    },
+    {
+      "path": "frontend/admin-web/vite.config.ts",
+      "bytes": 253,
+      "sha256": "252cf96c62f38f068cb7df88ceb316c44557c79109b707ed5e8b1463fb1d520e"
+    },
+    {
+      "path": "frontend/packages/api-client/package.json",
+      "bytes": 198,
+      "sha256": "911c17afa96f347053eee7500fd1884fa6ee82c9db7dd9f6c7f55346c5fd7e9f"
+    },
+    {
+      "path": "frontend/packages/api-client/src/index.ts",
+      "bytes": 800,
+      "sha256": "b82980681118957aeb79901dfedfcdc20f444ae7644fc616ab0f53c6f50d8cc4"
+    },
+    {
+      "path": "frontend/packages/contracts/fixtures/desktop-login.json",
+      "bytes": 1788,
+      "sha256": "ee8ba278ec98944d9d7a0266db0f09bd1c8e102c19835ac5412ba7928be06ba4"
+    },
+    {
+      "path": "frontend/packages/contracts/fixtures/gateway-text-call.ts",
+      "bytes": 717,
+      "sha256": "bf6e9e91733793e0bcd6a205aef342188370864ada419b6dd98ea63cd388f5f3"
+    },
+    {
+      "path": "frontend/packages/contracts/package.json",
+      "bytes": 140,
+      "sha256": "834e90d576600ed4c658df3745da2d0ecfb62c51de169fbd631ce40b3d4b1b00"
+    },
+    {
+      "path": "frontend/packages/contracts/src/index.ts",
+      "bytes": 2320,
+      "sha256": "8c60d2d8d0221d7a344c3b08df929055948aa4b828ceef9c68105b7f3975e763"
+    },
+    {
+      "path": "frontend/packages/ui/package.json",
+      "bytes": 221,
+      "sha256": "4a5befed4fc7ad9f33e670b4c02d0c32cae54d52d98283f0d61a821799d6f3e0"
+    },
+    {
+      "path": "frontend/packages/ui/src/index.tsx",
+      "bytes": 3914,
+      "sha256": "486c13d8af3911c90e9577aa37fae4cd4187608366e5c1432d76e27d7cb90197"
+    },
+    {
+      "path": "frontend/packages/ui/src/styles.css",
+      "bytes": 2543,
+      "sha256": "63a7503b602effa4927e29dcecfca70432d266932974debfbead7b5a255ea59e"
+    },
+    {
+      "path": "package-lock.json",
+      "bytes": 69300,
+      "sha256": "1fe6e0f44b15622590ff17ffdb8b9651c42f425ed4ee4e4d52a2bfde5f17ed0d"
+    },
+    {
+      "path": "package.json",
+      "bytes": 1322,
+      "sha256": "b5a731cb6ab6cfe462119b9ddea5c6b5fe222954268f96d732fd0d520562a454"
+    },
+    {
+      "path": "third-party-licenses/hermes-agent.MIT",
+      "bytes": 1070,
+      "sha256": "821556e6336796450ab852d375117b48a4887e71d255794fd6318d99982a5ab6"
+    },
+    {
+      "path": "tsconfig.base.json",
+      "bytes": 210,
+      "sha256": "2d17d602389d57eee860ade0a0b658f3671bdf902937df2ffe170481b85d5937"
+    }
+  ],
+  "excluded_within_selected_directories": [
+    {
+      "path": "backend/.pytest_cache",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/.ruff_cache",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/migrations/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/migrations/versions/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/middleware/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/contracts/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/repositories/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/models/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/app/ajazz_workbench/api/routes/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "backend/tests/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "frontend/admin-web/dist",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "frontend/admin-web/node_modules",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": "frontend/admin-web/tsconfig.tsbuildinfo",
+      "reason": "local settings, credentials or generated metadata"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/.pytest_cache",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/.ruff_cache",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/migrations/versions/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/middleware/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/contracts/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/repositories/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/models/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/app/ajazz_workbench/api/routes/__pycache__",
+      "reason": "dependency, cache or build output"
+    },
+    {
+      "path": ".scratch/v2-backend-release/compatibility-candidate/backend/tests/__pycache__",
+      "reason": "dependency, cache or build output"
+    }
+  ],
+  "verification": "SHA-256 matched for every source and destination file after copying"
+}

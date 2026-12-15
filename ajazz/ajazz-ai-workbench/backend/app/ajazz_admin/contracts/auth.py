@@ -14,4 +14,9 @@ class Csrf(BaseModel):
 
 
 class AdminSessionView(Csrf):
-    role: Literal["superadmin"]
+    role: Literal["admin", "superadmin"]
+
+
+class DingTalkStart(BaseModel):
+    authorization_url: str
+    expires_in: int

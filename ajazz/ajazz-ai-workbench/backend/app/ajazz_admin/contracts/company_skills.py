@@ -1,11 +1,25 @@
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from ajazz_workbench.contracts.company_skills import SubmitSkill
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
+
+
+class AdminSubmitSkill(SubmitSkill):
+    # Legacy upload clients can still submit. Only publish selects an audience.
+    department_ids: list[UUID] | None = Field(default=None, max_length=200)
 
 
 class PublishSkill(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    version: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
     department_ids: list[UUID] = Field(min_length=1, max_length=200)
-    # Transport envelope only; decoded bytes MUST be a native ZIP with SKILL.md.
-    package_base64: str = Field(min_length=1, max_length=5_592_408)
+
+
+class ReviewSkill(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    passed: StrictBool
+
+
+class RejectSkill(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4096)]

@@ -4,6 +4,8 @@
 
 **第一次读代码，从[后端架构导览](ARCHITECTURE.md)开始。** 它按业务列出入口，追踪一条员工推理请求，并说明管理包与共享运行时的分工。下面保留源码来源、联调和部署记录。
 
+员工工作台或管理端接入 Skill 提交、审核、分发时，见 [Skill 审核与分发 API](skill-api.md)。
+
 ## 唯一维护入口与版本来源
 
 日常后端开发、测试和镜像构建统一使用本目录 `backend/`。2026-12-04 已根据生产 API 容器 `/app` 的全量源码快照完成归并；当次核对的 51 个运行文件逐字节一致。后续正常开发会改变摘要，本文与清单记录的是该次归并基线，不代表未来自动与生产同步。
@@ -24,6 +26,55 @@
 - `requirements.txt` owns runtime Python dependencies.
 - `requirements-dev.txt` adds test and Ruff dependencies.
 - `pyproject.toml` owns package metadata and tool configuration.
+
+## 本地用量投影演练（#03）
+
+在 `deploy/` 目录使用本机 Docker 和 Compose 2.24.4 或更高版本。每次演练创建独立项目。覆盖文件使用固定合成企业 `audit03-local`、内部网络和项目专属数据卷。需要验收后台登录时，将本次生成的合成管理员密码哈希放在 `AUDIT03_FIXTURE_HASH`；留空时登录关闭。
+
+```sh
+project="ajazz-audit03-$(uuidgen | tr '[:upper:]' '[:lower:]')"
+local_usage() {
+  docker compose --env-file /dev/null -p "$project" -f docker-compose.yml \
+    -f compose.usage-local.yaml --profile projection "$@"
+}
+local_usage build api
+local_usage up --no-build --pull never -d --wait
+local_usage ps -a
+local_usage exec -T usage-projection python -m ajazz_workbench.usage_projection \
+  --healthcheck /run/projection/heartbeat
+```
+
+核对 API、Redis、PostgreSQL 和一个 `usage-projection` 为 healthy，`migrate` 退出码为 0。探针检查迁移后的两张用量表以及 Redis；每次成功轮询后 worker 刷新心跳，超过 20 秒或依赖不可读时探针失败。`queued` 是 Stream 尚存条数（含 pending），`oldest_ms` 是最老条目从入队至今的毫秒数，空队列为 0。消费组 pending 另查 `XPENDING`。探针只输出数值。
+
+**仅暂停 worker**。持续重试、心跳过期、积压年龄持续上升或事件对账不符时，保存探针、worker 日志、Stream ID 和 pending，再执行 `local_usage stop usage-projection`。核对 API 和两项存储仍就绪、容器 ID 与启动时间一致、已提交调用仍可查、新增事件留在队列。待故障修复后使用 `local_usage up -d --no-deps --no-recreate --wait usage-projection` 恢复现有 worker。按同窗事件 ID 对账成功提交、死信、超期保留和剩余，按企业与调用 ID 对账后台结果、部门及 Token。队列和 pending 均为零才能记为已清空。保留原队列和已提交记录，避免人工重发模型请求。
+
+仅在演练结束并保存证据后，对本次独占项目执行 `local_usage down -v` 清理演练数据。生产部署、AOF、淘汰策略、恢复点及现场对账须另行验收。
+
+## 本地配置与运维结果审计（#05）
+
+启用 `AUDIT_ENABLED` 后，后台保存网关策略、词库或脱敏设置时，用服务端企业、已认证管理员、配置目标和操作 ID 串起尝试与结果。发布网关策略的 `gateway_deployment publish` 也先等 Redis 持久暂存，再将发布结果和策略一并写入 Redis。部署作业的执行身份为 `system`，CLI 的自由文本 actor 标签不会成为平台审计身份。CAS 冲突记失败。连接在不可确定的提交点中断时，查询可能只看到 `attempt`，须核对实际配置后再决定是否重试。
+
+运维入口 `deploy/server/operation_job.py` 运行同一 Compose 项目中预先配置的单次作业。它从 Docker 已退出的容器读服务名、容器 ID、退出时间和退出码，核对项目与作业标签，再通过该项目的 API 容器暂存结果。接收端核对作业企业标签与本机 `DINGTALK_CORP_ID`。退出码 0 记 `success`，其余记 `failure`。作业命令、配置值、stdout、stderr 和备份内容都不进入事件。
+
+在 `deploy/` 目录用专属本机 Docker 项目演练。下例假定已有按当前后端构建的 `${COMPOSE_PROJECT_NAME}-api` 镜像，以及独立测试超管的 `AUDIT05_FIXTURE_HASH`。网络与卷由该项目独占，默认没有宿主端口。
+
+```sh
+export COMPOSE_PROJECT_NAME=ajazz-audit05
+export COMPOSE_FILE=docker-compose.yml:compose.usage-local.yaml:compose.audit-local.yaml:compose.operations-local.yaml
+export COMPOSE_ENV_FILES=/dev/null
+export COMPOSE_PROFILES=audit
+docker compose up -d --no-build --pull never --wait
+python3 server/operation_job.py --run deploy-api
+python3 server/operation_job.py --run restart-api
+python3 server/operation_job.py --run backup-postgres
+python3 server/operation_job.py --run cleanup-postgres
+```
+
+`deploy-api` 原子安装一次探针程序，`restart-api` 要求新程序完成重启并更换启动标识；首次发布前重启或重复发布可验证失败结果。`backup-postgres` 用 `pg_dump --schema-only` 导出并校验演练库结构，`cleanup-postgres` 只删除该演练卷中的导出文件。重复备份已有文件、清理不存在的文件均可验证失败。备份校验范围仅为本地结构导出。
+
+保存工具打印的完整 `job` 容器 ID。若投递失败、连接中断或需要核对去重，执行 `python3 server/operation_job.py --replay "$job"`。该命令只重读同一次退出状态并投递，成功暂存会打印 `audit=staged`，进程退出码仍为原作业退出码。若调用方在打印 ID 前失联，从同项目 `docker compose ps -a` 核对原作业，保留容器至读回成功。重新执行 `--run` 会启动独立的新作业。
+
+用该企业超级管理员从「设置 → 审计」或 `/api/admin/audit` 列表及详情核对动作、结果、目标、原退出时间和操作 ID。重投后同一次退出只有一条。确认后按项目清理演练容器与卷。目标环境另需核实作业定义、固定目标、企业标签、镜像版本、Redis AOF 与 worker，并经授权留取目标后台回执。生产发布、NAS 备份恢复和在线数据清理分别验收。
 
 ## 桌面端钉钉登录联调
 
@@ -61,6 +112,30 @@
 如需初始化管理密码，在受信任的本机终端进入 `backend/` 后运行 `PYTHONPATH=app ../.venv/bin/python -m ajazz_admin.provision`。程序交互式读取密码，不要将密码放进命令行。将输出的哈希按 `.env.example` 的指引放入服务端私有配置，不要把密码、哈希或会话材料提交到仓库或贴入聊天。部署配置的独立超级管理员管理本企业人员；普通部门管理员的账号授权和登录不属于这个入口。
 
 验收应区分三步：系统浏览器确实到达钉钉官方域名；实际测试员工授权后回到原登录窗口且显示名册身份；点击「进入工作台」后再次校验身份并打开员工版主窗口。离线测试或模拟确认页不构成这三项的真实联调证据。
+
+### 管理后台指定模型与首次登录默认组
+
+管理后台的模型目录和首次登录默认组可选范围都是网关 `/v1/models` 的完整目录。以下 12 项是指定接入的模型，逐项与网关的精确名称核对：`claude-sonnet-5`、`claude-sonnet-5-5`、`deepseek-v4.1-flash`、`glm-5.3-flash`、`gpt-6.1-sol`、`gpt-6.1-terra`、`gpt-6.2-sol`、`gpt-6-astra`、`gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`、`MiniMax-M4`、`gemini-nano-banana-3`。生产中 `gpt-6.2-sol` 的精确 ID 为 `kkidc-openai/gpt-6.2-sol`。两个 `gpt-image` 模型和 `gemini-nano-banana-3` 的页面名称追加 `-生图`；保存、授权、调用记录始终使用原始完整 ID。
+
+`GET /api/admin/models` 保留完整网关 `items`，另返回 `required_models`，每项含 `name`、`model_id`（未解析时为 null）和 `status`（`available`、`missing`、`ambiguous`）。`required_models` 只用于发布前核对指定模型是否接入，不限制管理员的选择。管理后台「模型管理 → 模型组 → 首次登录默认模型组」从完整目录选择，保存时服务端只拒绝目录外的 ID，明确保存后以独立 GET 确认。读目录和刷新不会修改既有默认组或员工授权；原有员工使用的其他模型仍按完整网关目录计算，历史 ID 不改写。已有默认组含已移出目录的模型时仍回读原值并标注，管理员移除该模型或停用后才能保存。
+
+必要时由部署者用 `ADMIN_REQUIRED_MODELS` 的 JSON 数组指定精确 `provider/model` 绑定，解决同名路由歧义。例如 `["provider-a/deepseek-v4.1-flash"]` 只绑定该模型，不删除其余 11 项。未设置时按十二项各自的精确名称匹配；显式空数组仅供采用通用目录的独立部署，不通过本功能的发布检查。实际发布前以脱敏目录执行离线检查：
+
+```sh
+PYTHONPATH=app python -m ajazz_admin.services.model_catalog /path/to/sanitized-models.json
+```
+
+输入为 `/v1/models` 的 `data[].id`，无需任何凭据。只有十二项均有唯一匹配且具备精确提供商前缀时退出码为 0，并输出候选 `monitor_public_models`；缺失/歧义退出 1，格式错误退出 2。`--required` 可读取显式绑定的 JSON 数组。此命令只校验提供的快照，不连接网关、不写配置、不发布员工授权，也不能证明供应商推理或生图能力。监控映射还需与实际静态提供商配置核对；若监控需保留历史模型，应与既有映射合并后核验，不能直接覆盖为这十二项。
+
+### 隔离环境的后台管理员
+
+`ADMIN_LOCAL_ACCOUNTS_ENABLED` 默认关闭；仅 `APP_ENV=local/development/test` 且显式设置为 `true` 时使用本地账号库。运行 `alembic upgrade head`，使用专用本地 PostgreSQL、Redis 和同源 HTTPS，初始化现有部署配置超管后再通过后台开通独立的普通管理员。不要在生产或共享账号数据上启用。部署版账号、角色及恢复路径尚待核实；若部署已有账号权威来源，须适配该来源，不开启第二套账号库。本地自动化不是工单 08 的完整验收。
+
+配置超管不会进入可编辑名单；普通管理员不能管理后台账号。后台账号的请求会复核启用状态及授权代次，停用、重置密码或更改钉钉绑定会撤销旧会话，重新启用不会恢复。超级管理员负责通过受控渠道交付初始或重置密码。不要在日志或证据中记录密码、哈希、会话或绑定值。
+
+管理扫码使用独立的 `ADMIN_DINGTALK_APP_KEY`、`ADMIN_DINGTALK_APP_SECRET` 和 `ADMIN_DINGTALK_CALLBACK_URL`，回调必须精确等于 `ADMIN_ORIGIN + /api/admin/auth/dingtalk/callback`，不继承员工应用或员工回调。未确认真实登记时保持为空，start 返回 `503 dingtalk_not_configured`。只能把已经核实的本企业稳定 unionId 绑定到现有普通管理员；不按显示名匹配、不自动建管理员或员工账号。绑定 ID 不进入账号列表。真实管理员扫码与员工扫码均需单独获准验收，本地 mock provider 仅通过测试依赖替换，没有模拟身份登录接口。
+
+`POST /api/admin/auth/dingtalk/start`（同源 Origin）返回 `authorization_url` 和 `expires_in=120`，设置浏览器临时 Cookie；浏览器跳转授权 URL 后，独立 callback 一次性核验并固定跳转 `/admin/?dingtalk=success|denied|expired|unavailable`。前端必须再读 `auth/me`，不可单凭查询参数认为已登录。`POST /api/admin/auth/dingtalk/cancel`（同源 Origin）返回 204，撤销该浏览器待处理的尝试。新扫码、成功密码登录和退出都会替换或取消旧尝试；取消和回调并发时，Redis 原子认领、提交检查确保旧尝试不能签发新会话。扫码开始后的授权变更要求重新扫码。
 
 ## IKYQYU 企业模型策略隔离测试
 

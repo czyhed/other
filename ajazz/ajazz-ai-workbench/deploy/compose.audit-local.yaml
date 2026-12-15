@@ -1,0 +1,36 @@
+# Synthetic local overlay. Apply after docker-compose.yml and compose.usage-local.yaml.
+# Use -p ajazz-audit04 --profile audit with an isolated local image and fixture hash.
+# The API is internal-only. The admin UI entry is #/settings/audit.
+x-audit: &audit
+  AUDIT_ENABLED: 'true'
+  DATABASE_URL: postgresql+asyncpg://ajazz:ajazz@postgres:5432/ajazz_workbench
+  REDIS_URL: redis://redis:6379/0
+  DINGTALK_CORP_ID: audit04-local
+
+services:
+  redis:
+    command: [redis-server, --appendonly, 'yes', --appendfsync, always, --maxmemory-policy, noeviction]
+  api:
+    command: [uvicorn, ajazz_workbench.main:app, --no-proxy-headers, --no-access-log, --lifespan, 'on', --host, 0.0.0.0, --port, '8000']
+    environment: !override
+      <<: *audit
+      APP_ENV: test
+      ADMIN_ENTERPRISE_ID: audit04-local
+      ADMIN_LOCAL_ACCOUNTS_ENABLED: 'true'
+      ADMIN_ORIGIN: https://127.0.0.1:21043
+      ADMIN_SUPERUSER_USERNAME: fixture-admin
+      ADMIN_SUPERUSER_PASSWORD_HASH: ${AUDIT04_FIXTURE_HASH:-}
+  migrate:
+    profiles: [audit]
+  audit-projection:
+    profiles: [audit]
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    environment: *audit
+    command: [python, -I, -m, ajazz_workbench.audit_projection]
+    restart: unless-stopped
+    depends_on:
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]

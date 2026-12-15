@@ -4,6 +4,7 @@ import { Icon } from '@ajazz/ui';
 import { DataState } from '../components/DataState';
 import { EmployeesPage } from '../EmployeesPage';
 import { AdminAccountsPage } from '../pages/AdminAccountsPage';
+import { AuditPage } from '../pages/AuditPage';
 import { CallsPage } from '../pages/CallsPage';
 import { GatewayPage } from '../pages/GatewayPage';
 import { ModelsPage } from '../pages/ModelsPage';
@@ -16,12 +17,6 @@ import type { ReadyAdminSession } from '../useAdminSession';
 import { menus, routeHref, routes, useAdminRoute, type RouteKey } from './navigation';
 
 type Props = {session: ReadyAdminSession; expire: () => void; logout: () => Promise<void>; notice: string};
-const v3Descriptions: Partial<Record<RouteKey, string>> = {
-  models: '通过模型组为部门和员工分配可调用的模型。',
-  gateway: '配置请求脱敏、术语拦截和网关运行策略。',
-  skills: '维护 Skill，并统一下发到 AI 工作台。',
-  adminAccounts: '从员工名单中指定后台管理员。',
-};
 const pages: Record<RouteKey, ComponentType<FeaturePageProps>> = {
   operations: OperationsPage,
   usage: UsagePage,
@@ -30,7 +25,7 @@ const pages: Record<RouteKey, ComponentType<FeaturePageProps>> = {
   models: ModelsPage,
   gateway: GatewayPage,
   skills: SkillsPage,
-  adminAccounts: AdminAccountsPage,
+  settings: AdminAccountsPage,
 };
 
 function PageOutlet({Page, employeeId, session, expire, hash}: Pick<Props, 'session' | 'expire'> & {
@@ -45,40 +40,46 @@ function PageOutlet({Page, employeeId, session, expire, hash}: Pick<Props, 'sess
   const expirePage = useCallback(() => {
     if (signal && !signal.aborted && location.hash === hash) expire();
   }, [signal, hash, expire]);
-  return signal && !signal.aborted && <Page csrf={session.csrf} expire={expirePage} signal={signal} employeeId={employeeId} />;
+  return signal && !signal.aborted && <Page csrf={session.csrf} isSuperadmin={session.isSuperadmin} canManageSkills={session.canManageSkills} expire={expirePage} signal={signal} employeeId={employeeId} hash={hash} />;
 }
 
 export function AdminShell({session, expire, logout, notice}: Props) {
   const {key, employeeId, hash} = useAdminRoute();
-  const group = menus.find(menu => menu.routes.includes(key))!;
+  const group = menus.find(menu => menu.route === key || menu.children?.some(child => child.route === key))!;
   const allowed = !group.superadminOnly || session.isSuperadmin;
-  const Page = pages[key];
+  const audit = key === 'settings' && hash.split('?')[0] === '#/settings/audit';
+  const Page = audit ? AuditPage : pages[key];
   const lastReport = useRef<Partial<Record<'operations' | 'usage', string>>>({});
   const overviewSnapshot = useRef<OverviewSnapshot | null>(null);
   useLayoutEffect(() => {
     if (key === 'operations' || key === 'usage') lastReport.current[key] = hash || routeHref(key);
   }, [key, hash]);
   const destination = (route: RouteKey) => {
+    if (route === 'settings') return routeHref(route);
     if (route === key && hash) return hash;
     if (route === 'operations' || route === 'usage') return lastReport.current[route] ?? routeHref(route);
     return routeHref(route);
   };
-  const outlet = <PageOutlet key={hash} Page={Page} session={session} expire={expire} employeeId={employeeId} hash={hash} />;
-  const v3 = v3Descriptions[key];
+  const stablePage = key === 'usage' || key === 'calls' || key === 'operations' || key === 'settings';
+  const outlet = <PageOutlet key={stablePage ? key : hash} Page={Page} session={session} expire={expire} employeeId={employeeId} hash={hash} />;
   const visibleMenus = menus.filter(menu => !menu.superadminOnly || session.isSuperadmin);
-  return <div className={`admin-app${v3 ? ' admin-app-v3' : ''}`}>
+  return <div className="admin-app">
     <aside className="admin-sidebar">
-      {v3 ? <div className="v3-brand">AI 管理后台<small>运营工作台</small></div> :
-        <div className="admin-brand"><img src={mark} alt="" width="28" height="31" /><div><strong>AJAZZ</strong><span>AI 管理后台</span></div></div>}
+      <div className="admin-brand"><img src={mark} alt="" width="28" height="31" /><div><strong>AJAZZ</strong><span>AI 管理后台</span></div></div>
       <nav className="admin-nav" aria-label="管理后台导航">
-        {visibleMenus.map(menu =>
-          <Fragment key={menu.routes[0]}>
-            {menu.routes[0] === 'operations' && <span className="admin-nav-heading">运营</span>}
-            {menu.routes[0] === 'employees' && <span className="admin-nav-heading">{v3 ? '平台管理' : '管理'}</span>}
-            {v3 && menu.routes[0] === 'adminAccounts' && <span className="admin-nav-heading">系统</span>}
-            <a className="admin-nav-item" href={destination(menu.routes[0])} aria-current={menu === group ? 'page' : undefined}>
-              <Icon name={menu.icon} size={16} />{menu.label}
+        {visibleMenus.map(({route, icon, children}) =>
+          <Fragment key={route}>
+            {route === 'operations' && <span className="admin-nav-heading">运营</span>}
+            {route === 'employees' && <span className="admin-nav-heading">管理</span>}
+            {route === 'settings' && <span className="admin-nav-heading">系统</span>}
+            <a className="admin-nav-item" href={destination(route)} aria-current={route === key ? 'page' : undefined}>
+              <Icon name={icon} size={16} />{routes[route].label}
             </a>
+            {children && <div className="admin-subnav" role="group" aria-label={`${routes[route].label}子导航`}>
+              {children.map(child => <a key={child.route} href={destination(child.route)} aria-current={child.route === key ? 'page' : undefined}>
+                <Icon name={child.icon} size={16} />{routes[child.route].label}
+              </a>)}
+            </div>}
           </Fragment>)}
       </nav>
       <div className="admin-account" aria-label="管理账户">
@@ -86,16 +87,12 @@ export function AdminShell({session, expire, logout, notice}: Props) {
         <button className="quiet-admin-button" type="button" onClick={() => void logout()}>退出登录</button>
       </div>
     </aside>
-    <main className={`admin-main${v3 ? ` admin-main-v3 admin-main-v3-${key}` : ''}`}>
-      {v3 && <nav aria-label="工作台导航" className="v3-mobile-nav">
-        {visibleMenus.map(menu => <a key={menu.routes[0]} className="admin-nav-item" href={destination(menu.routes[0])}
-          aria-current={menu === group ? 'page' : undefined}><Icon name={menu.icon} size={16} />{menu.label}</a>)}
-        <button type="button" className="v3-btn" onClick={() => void logout()}>退出登录</button>
-      </nav>}
-      <header className="admin-topbar"><h1>{group.label}</h1>{v3 && <p>{v3}</p>}</header>
+    <main className="admin-main">
+      <header className="admin-topbar"><h1>{audit ? '平台审计' : routes[key].label}</h1></header>
       <div className="admin-content">
+        {allowed && key === 'settings' && <p><a className="v3-btn" href={audit ? '#/settings' : '#/settings/audit'}>
+          {audit ? '后台管理员' : '平台审计'}</a></p>}
         {notice && <p className="roster-feedback" role="alert">{notice}</p>}
-        {group.label !== routes[key].label && <h2 className="admin-page-heading">{routes[key].label}</h2>}
         {!allowed ? <DataState kind="forbidden" message="此页面仅向超级管理员开放。你仍可使用其他业务菜单。" /> :
           key === 'usage' || key === 'calls' ? <WorkspaceLookups signal={session.signal} expire={expire}>{outlet}</WorkspaceLookups> :
           key === 'operations' ? <OverviewSnapshotContext.Provider value={overviewSnapshot}>{outlet}</OverviewSnapshotContext.Provider> : outlet}

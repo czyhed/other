@@ -1,0 +1,51 @@
+.models-page > *, .models-page section { min-width: 0; }
+.models-page code { overflow-wrap: anywhere; }
+.models-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.models-targets { display: grid; gap: 16px; min-width: 0; }
+.models-editor { min-width: 0; scroll-margin-top: 12px; }
+.models-page .model-employee-search { max-width: 28em; margin-bottom: 8px; }
+.models-page [aria-pressed='true'] { background: var(--admin-selected); font-weight: 650; }
+.models-page .workspace-panel-body > .data-state { padding: 8px 0; }
+.models-page .model-group-form { display: grid; gap: 10px; margin-block: 8px 16px; }
+.models-page .model-group-form > label { width: min(100%, 28em); }
+@media (max-width: 1000px) {
+  .models-split { grid-template-columns: minmax(0, 1fr); }
+}
+.models-page .model-access-meta, .models-page .model-access-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr));
+  gap: 12px 20px;
+}
+.models-page .model-access-meta { margin: 0 0 16px; color: var(--admin-muted); }
+.models-page .model-access-meta dd { margin: 0; color: var(--admin-ink); }
+.models-page .model-access-summary {
+  padding-block: 16px;
+  border-block: 1px solid var(--admin-line);
+}
+.models-page h3 { margin: 0 0 6px; font-size: 15px; }
+.models-page p { margin: 0; }
+.models-page ul { margin: 0; padding-inline-start: 1.35em; }
+.models-page :is(.model-access-inactive, .model-access-change) { margin-top: 16px; }
+.models-page .model-access-notice {
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--admin-accent);
+  background: var(--admin-card);
+}
+.models-page .model-access-change form { display: grid; justify-items: start; gap: 12px; }
+.models-page :is(.model-access-change, .model-group-form) fieldset {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--admin-line);
+  border-radius: 8px;
+}
+.models-page :is(.model-access-change, .model-group-form) legend { padding-inline: 4px; font-weight: 650; }
+.models-page :is(.model-access-mode, .model-access-options) label { display: flex; align-items: start; gap: 8px; padding-block: 6px; }
+.models-page :is([type='checkbox'], [type='radio']) { accent-color: var(--admin-accent); margin-top: 4px; flex: none; }
+.models-page .model-access-mode { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.models-page .model-access-options { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15em), 1fr)); }
+.models-page .model-access-options code { display: block; color: var(--admin-muted); }
+.models-page .model-access-options span { min-width: 0; }
+.models-page .usage-table { white-space: normal; }
+.models-page .usage-table th[scope='row'] { color: var(--admin-ink); }

@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { PageNotice } from '@ajazz/ui';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AdminError } from '../api/adminHttp';
 import type { UsageResult } from '../api/usage';
 import { DataState } from '../components/DataState';
@@ -7,42 +6,60 @@ import type { FeaturePageProps } from '../shell/page';
 import { forgetWindowEnd, rememberWindowEnd } from './usageFilters';
 import './usage.css';
 
-type ReportState<T> =
+export type ReportState<T> =
   | { kind: 'loading' }
+  | { kind: 'forbidden' }
   | { kind: 'error'; status?: number }
   | { kind: 'ready'; result: T };
 
 export function useUsageReport<T extends Pick<UsageResult, 'window'>>(
-  { signal, expire }: FeaturePageProps,
+  { signal, expire, hash }: FeaturePageProps,
   params: string,
   load: (params: URLSearchParams, signal: AbortSignal) => Promise<T>,
 ) {
-  const [state, setState] = useState<ReportState<T>>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const request = useMemo(() => ({hash}), [hash, signal, expire, params, load, attempt]);
+  const [reading, setReading] = useState<{request: typeof request; state: ReportState<T>}>(
+    {request, state: {kind: 'loading'}},
+  );
   useEffect(() => {
     const controller = new AbortController();
     const active = AbortSignal.any([signal, controller.signal]);
-    const hash = location.hash;
     const current = () => !active.aborted && location.hash === hash;
     load(new URLSearchParams(params), active).then(result => {
       if (!current()) return;
       rememberWindowEnd(hash, result.window.to);
-      setState({ kind: 'ready', result });
+      setReading({request, state: {kind: 'ready', result}});
     }).catch(error => {
       if (!current()) return;
       const status = error instanceof AdminError ? error.status : undefined;
       if (status === 401) expire();
-      else setState({ kind: 'error', status });
+      else setReading({request, state: status === 403 ? {kind: 'forbidden'} : {kind: 'error', status}});
     });
     return () => controller.abort();
-  }, [signal, expire, params, load, attempt]);
+  }, [signal, expire, hash, params, load, request]);
+  const state: ReportState<T> = reading.request === request ? reading.state : {kind: 'loading'};
   return {
     state,
-    retry: () => {
-      setState({ kind: 'loading' });
-      setAttempt(value => value + 1);
-    },
+    previousResult: reading.request.hash === hash && state.kind === 'loading' && reading.state.kind === 'ready' ? reading.state.result : undefined,
+    retry: () => setAttempt(value => value + 1),
   };
+}
+
+export function ReportResults({pending, children}: {pending: boolean; children: ReactNode}) {
+  const node = useRef<HTMLDivElement>(null);
+  const height = useRef<number>(0);
+  useLayoutEffect(() => {
+    const frame = node.current;
+    if (!frame || pending) return;
+    const measure = () => { height.current = frame.getBoundingClientRect().height; };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [pending]);
+  return <div ref={node} className="report-results" aria-busy={pending}
+    style={{minBlockSize: pending ? height.current : undefined}}>{children}</div>;
 }
 
 export function ReportProblem({ state, retry, recentHref }: {
@@ -51,6 +68,7 @@ export function ReportProblem({ state, retry, recentHref }: {
   recentHref: string;
 }) {
   if (state.kind === 'loading') return <DataState kind="loading" />;
+  if (state.kind === 'forbidden') return <DataState kind="forbidden" />;
   // adminRequest exposes status only. The API uses 422 for invalid filters and windows.
   if (state.status === 422) return <div className="usage-report">
     <DataState kind="unavailable" title="查询条件超界或无效"
@@ -67,6 +85,8 @@ export function ReportProblem({ state, retry, recentHref }: {
 
 const count = new Intl.NumberFormat('zh-CN');
 export const metric = (value: number | null) => value == null ? '未知' : count.format(value);
+export const pricingCoverage = (unpriced: number | null | undefined) =>
+  unpriced == null ? '计价覆盖未知' : `${metric(unpriced)} 次未计价`;
 
 export function ReportPages({ result: { page, page_size, total }, href }: {
   result: UsageResult;
@@ -81,24 +101,13 @@ export function ReportPages({ result: { page, page_size, total }, href }: {
   </nav>;
 }
 
-const coverageLabels = {
-  complete: '窗口已覆盖',
-  partial: '部分覆盖 · 数据仅反映已采集的记录',
-  unavailable: '覆盖不可用 · 无法核实该窗口的数据完整性',
-};
-
-export function ReportCoverage({ result: { coverage, window } }: { result: UsageResult }) {
-  return <div className="usage-coverage" aria-label="查询窗口与数据覆盖">
-    <p>查询窗口（{window.timezone}，含起点、不含终点） <time dateTime={window.from}>{window.from}</time> 至 <time dateTime={window.to}>{window.to}</time></p>
-    <p>数据来源 AJAZZ 员工调用账本 · 采集起点 {coverage.collecting_since ?? '未知'} · 采集截至 {coverage.projected_through ?? '未知'}</p>
-    <PageNotice tone={coverage.status === 'complete' ? 'info' : 'warning'}>
-      {coverageLabels[coverage.status]}{coverage.has_gaps ? ' · 存在采集缺口' : ''}
-    </PageNotice>
-  </div>;
+export function reportTotal(result?: UsageResult) {
+  return result && (result.total > 0 || result.coverage.status === 'complete') ? result.total : null;
 }
 
-export function ReportEmpty({ result, message }: { result: UsageResult; message: string }) {
-  const title = result.total > 0 ? '本页暂无匹配记录' : result.coverage.status === 'complete'
+export function ReportEmpty({ result, message }: { result: Pick<UsageResult, 'coverage'> & {total?: number}; message: string }) {
+  if (!result.total && result.coverage.status === 'unavailable') return <DataState kind="unavailable" title="采集覆盖不可用" />;
+  const title = result.total ? '本页暂无匹配记录' : result.coverage.status === 'complete'
     ? message : '当前覆盖范围内暂无匹配记录';
   return <DataState kind="empty" title={title} />;
 }

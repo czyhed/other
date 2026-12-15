@@ -1,7 +1,14 @@
 import { adminRequest } from './api/adminHttp';
 export { AdminError, sessionToken, login, logout } from './api/adminHttp';
 
-export interface Department { id: string; name: string }
+export interface Department { id: string; name: string; source?: 'local' | 'dingtalk' | 'unassigned' | 'unknown' }
+
+export function departmentSource({source}: Department) {
+  if (source === 'local') return '本地部门';
+  if (source === 'dingtalk') return '钉钉部门';
+  if (source === 'unassigned') return '系统预留';
+  return '';
+}
 export interface Employee extends Department {
   department_id: string;
   department: string;
@@ -11,10 +18,28 @@ export interface Employee extends Department {
 export interface Roster { items: Employee[]; total: number; departments: Department[] }
 export const PAGE_SIZE = 20;
 
+export function departmentLabels(departments: Department[]) {
+  const counts = new Map<string, number>();
+  for (const {name} of departments) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return new Map(departments.map(row => {
+    const detail = [departmentSource(row), row.id].filter(Boolean).join(' · ');
+    return [row.id, counts.get(row.name) === 1 ? row.name : `${row.name}（${detail}）`];
+  }));
+}
+
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const department = (v: unknown): v is Department => object(v) && typeof v.id === 'string' && typeof v.name === 'string';
 const employee = (v: unknown): v is Employee => object(v) && department(v) &&
   typeof v.department_id === 'string' && typeof v.department === 'string' && typeof v.status === 'string';
+
+export async function createLocalDepartment(name: string, csrf: string, signal: AbortSignal) {
+  const response = await adminRequest('departments', {method:'POST', body:{name}, csrf, signal});
+  const row = await response.json();
+  if (response.status !== 201 || !department(row) || row.source !== 'local' || row.name !== name) {
+    throw new Error('Invalid department response');
+  }
+  return row;
+}
 
 export async function loadDepartments(signal: AbortSignal): Promise<Department[]> {
   const rows = await adminRequest('departments', {signal}).then(r => r.json());

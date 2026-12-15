@@ -5,18 +5,30 @@ from uuid import UUID
 
 from ajazz_workbench.models import Department, Employee, EnterpriseIdentity
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 type EmployeeRow = tuple[Employee, Department, bool]
 
 
-async def list_departments(session: AsyncSession, enterprise: str) -> Sequence[tuple[UUID, str]]:
-    rows = await session.execute(
-        select(Department.id, Department.name)
+async def list_departments(session: AsyncSession, enterprise: str) -> Sequence[Department]:
+    rows = await session.scalars(
+        select(Department)
         .where(Department.enterprise_id == enterprise)
         .order_by(Department.name, Department.id)
     )
-    return [(department_id, name) for department_id, name in rows]
+    return rows.all()
+
+
+async def insert_department(
+    session: AsyncSession, enterprise: str, external_id: str, name: str
+) -> UUID | None:
+    return await session.scalar(
+        insert(Department)
+        .values(enterprise_id=enterprise, external_id=external_id, name=name)
+        .on_conflict_do_nothing(index_elements=[Department.enterprise_id, Department.external_id])
+        .returning(Department.id)
+    )
 
 
 async def find_department(

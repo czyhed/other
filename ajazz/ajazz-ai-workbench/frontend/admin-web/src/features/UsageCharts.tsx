@@ -1,8 +1,9 @@
 import { Icon } from '@ajazz/ui';
-import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { formatUsageCost, type UsageAnalysis, type UsageAnalysisValue, type UsageDimension, type UsageTrend } from '../api/usage';
-import { DataState } from '../components/DataState';
-import { metric } from './UsageReport';
+import { DataState, LoadingHint } from '../components/DataState';
+import { metric, pricingCoverage, ReportEmpty, type ReportState } from './UsageReport';
+import { usageModelName } from './modelName';
 import { useWorkspaceLookups } from './WorkspaceFilters';
 import './usage-charts.css';
 
@@ -13,46 +14,79 @@ type Series = UsageAnalysis['series'][number] & {color: string};
 const palette = ['#35bf77', '#1760ff', '#ff8a00', '#17c3ed', '#854eb3', '#d84a48'];
 const compact = new Intl.NumberFormat('zh-CN', {notation: 'compact', maximumFractionDigits: 5});
 const percent = new Intl.NumberFormat('zh-CN', {style: 'percent', maximumFractionDigits: 1});
-const spendModes = [['bar', '柱状图'], ['area', '面积图']] as const;
+const distributionMetrics = [['spend', '内部估算费用'], ['calls', '已派发请求数']] as const;
+const distributionModes = [['bar', '柱状图'], ['area', '面积图']] as const;
 const requestModes = [['area', '调用趋势'], ['bar', '调用次数分布'], ['rank', '调用次数排行']] as const;
 
-export function UsageCharts({dimension, setDimension, trend, pending}: {
+export function UsageCharts({dimension, setDimension, state, totals}: {
   dimension: UsageDimension;
   setDimension: (value: UsageDimension) => void;
-  trend?: UsageTrend;
-  pending: boolean;
+  state: ReportState<UsageTrend>;
+  totals?: UsageTrend['totals'];
 }) {
-  const [spendMode, setSpendMode] = useState<PlotMode>('bar');
+  const pending = state.kind === 'loading';
+  const trend = state.kind === 'ready' ? state.result : undefined;
+  const [selectedMetric, setSelectedMetric] = useState<ChartMetric>();
+  const [distributionMode, setDistributionMode] = useState<PlotMode>('bar');
   const [requestMode, setRequestMode] = useState<PlotMode | 'rank'>('area');
-  const {models} = useWorkspaceLookups();
-  const modelNames = new Map(models.map(model => [model.id, model.display_name]));
+  const spendPanel = useRef<HTMLElement>(null);
+  const requestPanel = useRef<HTMLElement>(null);
+  const [panelHeights, setPanelHeights] = useState<{spend?: number; requests?: number}>({});
+  function selectDimension(next: UsageDimension) {
+    if (next === dimension) return;
+    if (trend?.analysis) setPanelHeights({
+      spend: spendPanel.current?.getBoundingClientRect().height,
+      requests: requestPanel.current?.getBoundingClientRect().height,
+    });
+    setDimension(next);
+  }
+  const {models, missing} = useWorkspaceLookups();
+  // Only a loaded catalog can tell a retired model from one still offered.
+  const modelNames = models.length && !missing.includes('模型') ?
+    new Map(models.map(model => [model.id, model.display_name])) : null;
   const analysis = trend?.analysis;
   const requestTitle = dimension === 'model' ? '模型调用分析' : '部门调用分析';
+  const requestNote = totals && `已派发 ${metric(totals.dispatched_calls)} 次`;
+  // Use window totals because covered idle buckets have zero cost even when all dispatches are unpriced.
+  const unpricedOnly = totals && (totals.dispatched_calls ?? 0) > 0 && totals.cost_usd == null;
+  const distributionMetric = selectedMetric ?? (unpricedOnly ? 'calls' : 'spend');
+  const distributionNote = distributionMetric === 'spend'
+    ? totals && `内部估算 ${formatUsageCost(totals.cost_usd, '—')} · ${pricingCoverage(totals.unpriced_calls)}`
+    : unpricedOnly ? `暂无已计价金额，默认显示已派发请求数 · ${pricingCoverage(totals.unpriced_calls)}` : requestNote;
   // Assign colors by identifier order, independently of the request-count ranking.
   const observed = analysis?.series ?? [];
   const ranked = observed.slice(0, palette.length).sort((a, b) => a.id.localeCompare(b.id));
   const series = ranked.map((item, index) => ({...item,
-    name: (dimension === 'model' ? modelNames.get(item.id) : undefined) ?? item.name,
+    name: (dimension === 'model' ? usageModelName(item.id, modelNames) : undefined) ?? item.name,
     color: palette[index],
   }));
   // The server appends the combined remainder after six named series.
   series.push(...observed.slice(palette.length).map(item => ({...item, color: '#555d6b'})));
   function content(chartMetric: ChartMetric, mode: PlotMode | 'rank', title: string) {
-    if (!analysis || !trend) return <div className="workspace-panel-body"><DataState kind={pending ? 'loading' : 'unavailable'} /></div>;
+    if (pending) return <LoadingHint className="workspace-panel-body" />;
+    if (!analysis || !trend) return <div className="workspace-panel-body">
+      <DataState kind={state.kind === 'forbidden' ? 'forbidden' : 'unavailable'} />
+    </div>;
+    if (!series.length && trend.coverage.status !== 'complete') return <div className="workspace-panel-body">
+      <ReportEmpty result={trend} message="当前范围没有匹配数据" />
+    </div>;
     if (mode === 'rank') return <RequestRanking series={series} dimension={dimension} />;
     return <UsagePlot key={`${dimension}-${chartMetric}`} title={title} rows={analysis.points}
       series={series} bucket={trend.bucket} mode={mode} chartMetric={chartMetric} />;
   }
-  return <div className="usage-chart-group">
+  return <div className="usage-chart-group" aria-busy={pending}>
     <Segments label="图表统计维度" options={[["model", "按模型"], ["department", "按部门"]] as const}
-      selected={dimension} onSelect={setDimension} />
-    <ChartPanel title="消耗分布" icon="chart"
-      note={trend && <>内部估算 {formatUsageCost(trend.totals.cost_usd, '—')}
-        {trend.totals.unpriced_calls != null && ` · ${metric(trend.totals.unpriced_calls)} 次未计价`}</>}
-      controls={<Segments label="消耗分布图类型" options={spendModes} selected={spendMode} onSelect={setSpendMode} />}>
-      {content('spend', spendMode, '消耗分布')}
+      selected={dimension} onSelect={selectDimension} />
+    <ChartPanel ref={spendPanel} minHeight={analysis ? undefined : panelHeights.spend} title="消耗分布" icon="chart"
+      note={distributionNote}
+      controls={<>
+        <Segments label="消耗分布指标" options={distributionMetrics} selected={distributionMetric} onSelect={setSelectedMetric} />
+        <Segments label="消耗分布图类型" options={distributionModes} selected={distributionMode} onSelect={setDistributionMode} />
+      </>}>
+      {content(distributionMetric, distributionMode, distributionMetric === 'calls' ? '已派发请求分布' : '消耗分布')}
     </ChartPanel>
-    <ChartPanel title={requestTitle} icon="activity" note={trend && `已派发 ${metric(trend.totals.dispatched_calls)} 次`}
+    <ChartPanel ref={requestPanel} minHeight={analysis ? undefined : panelHeights.requests} title={requestTitle} icon="activity"
+      note={requestNote}
       controls={<Segments label="调用分析视图" options={requestModes} selected={requestMode} onSelect={setRequestMode} />}>
       {content('calls', requestMode, requestTitle)}
     </ChartPanel>
@@ -68,10 +102,11 @@ function Segments<T extends string>({label, options, selected, onSelect}: {
   </div>;
 }
 
-function ChartPanel({title, icon, note, controls, children}: {
+function ChartPanel({ref, minHeight, title, icon, note, controls, children}: {
+  ref: Ref<HTMLElement>; minHeight?: number;
   title: string; icon: 'chart' | 'activity'; note: ReactNode; controls: ReactNode; children: ReactNode;
 }) {
-  return <section className="workspace-panel usage-chart-panel" aria-label={title}>
+  return <section ref={ref} className="workspace-panel usage-chart-panel" aria-label={title} style={{minHeight}}>
     <header className="workspace-panel-head">
       <div className="usage-chart-heading"><span className="v3-symbol"><Icon name={icon} size={16} /></span>
         <h2>{title}</h2>{note && <small>{note}</small>}</div>
@@ -90,7 +125,7 @@ function amount(value: UsageAnalysisValue | undefined, chartMetric: ChartMetric)
 function cell(value: UsageAnalysisValue | undefined, chartMetric: ChartMetric) {
   if (chartMetric === 'calls') return value?.dispatched_calls == null ? '未知' : metric(value.dispatched_calls);
   const cost = formatUsageCost(value?.cost_usd, '—');
-  return value?.unpriced_calls ? `${cost}（${metric(value.unpriced_calls)} 次未计价）` : cost;
+  return `${cost}（${pricingCoverage(value?.unpriced_calls)}）`;
 }
 
 function curve(points: Coordinate[]) {
@@ -225,7 +260,9 @@ function UsagePlot({title, rows, series, bucket, mode, chartMetric}: {
           return next;
         });
       }}><Swatch color={entry.color} />{entry.name}</button>)}
-      {series.length > 0 && <button type="button" className="usage-chart-data" onClick={() => dialog.current?.showModal()}>数据表</button>}
+    </div>
+    <div className="usage-chart-data-row">
+      {series.length > 0 && <button type="button" className="usage-chart-data" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>数据表</button>}
     </div>
     <dialog ref={dialog} className="workspace-dialog usage-chart-dialog" aria-labelledby={caption}>
       <header className="workspace-panel-head"><h2 id={caption}>{title}数据表</h2>
@@ -248,7 +285,7 @@ function Swatch({color}: {color: string}) {
 function RequestRanking({series, dimension}: {series: Series[]; dimension: UsageDimension}) {
   const ranked = [...series].sort((a, b) => b.dispatched_calls - a.dispatched_calls || a.name.localeCompare(b.name, 'zh-CN'));
   const total = series.reduce((sum, row) => sum + row.dispatched_calls, 0);
-  return <div className="workspace-panel-body">
+  return <div className="workspace-panel-body usage-chart-ranking">
     {total ? <div className="admin-table-scroll" tabIndex={0} role="region" aria-label="调用次数排行">
       <table className="usage-table workspace-table"><thead><tr><th scope="col">{dimension === 'model' ? '模型' : '部门'}</th>
         <th scope="col" aria-sort="descending">调用次数</th><th scope="col">占比</th></tr></thead>

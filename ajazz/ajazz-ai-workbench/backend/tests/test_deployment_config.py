@@ -49,3 +49,34 @@ def test_compose_passes_admin_configuration_only_to_api(tmp_path):
     for name, service in services.items():
         if name != "api":
             assert not set(admin).intersection(service.get("environment", {}))
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="Requires Docker Compose CLI")
+def test_local_projection_is_opt_in_private_and_credential_isolated():
+    compose = ["docker", "compose", "--env-file", os.devnull, "-p", "ajazz-audit03-config",
+               "-f", str(COMPOSE), "-f", str(COMPOSE.with_name("compose.usage-local.yaml"))]
+    env = {"PATH": os.environ["PATH"], "DINGTALK_APP_SECRET": "ambient-canary"}
+
+    def config(*profiles):
+        return json.loads(subprocess.check_output(
+            [*compose, *profiles, "config", "--format", "json"], env=env, timeout=30,
+        ))
+
+    assert "usage-projection" not in config()["services"]
+    enabled = config("--profile", "projection")
+    services = enabled["services"]
+    assert "usage-projection" in services
+    worker = services["usage-projection"]
+    assert worker["restart"] == "unless-stopped"
+    assert worker["scale"] == 1
+    worker_cli = ["python", "-m", "ajazz_workbench.usage_projection"]
+    heartbeat = "/run/projection/heartbeat"
+    assert worker["command"] == [*worker_cli, "--heartbeat", heartbeat]
+    assert worker["healthcheck"]["test"] == ["CMD", *worker_cli, "--healthcheck", heartbeat]
+    assert set(worker["networks"]) == {"default"}
+    assert enabled["networks"]["default"].get("internal", False)
+    assert all(not service.get("ports") for service in services.values())
+    assert env["DINGTALK_APP_SECRET"] not in json.dumps(enabled)
+    assert set(worker["environment"]) == {"DATABASE_URL", "REDIS_URL", "DINGTALK_CORP_ID"}
+    assert worker["image"] == services["api"]["image"]
+    assert worker["depends_on"]["migrate"]["condition"] == "service_completed_successfully"

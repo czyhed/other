@@ -1,0 +1,73 @@
+# #09 local rehearsal for #11. In this checkout's deploy directory, on an unused local project:
+# c() { docker --context desktop-linux compose --env-file /dev/null -p ajazz-audit09 --profile projection --profile audit --profile alerts -f docker-compose.yml -f compose.usage-local.yaml -f compose.audit-local.yaml -f compose.alerts-local.yaml "$@"; }
+# c build api
+# c up --pull never --no-build -d usage-projection audit-projection projection-alerts
+# c exec -T projection-alerts cat /var/lib/alerts/projection.prom
+# Once both heartbeat alarms read 0, run `c stop usage-projection audit-projection`.
+# Wait for two heartbeat firing receipts in `c logs alert-receiver`, then run
+# `c start usage-projection audit-projection` and check for matching resolved receipts.
+# Save the receipts before `c down -v` on this disposable project. To also exercise API
+# producer gap markers, supply the synthetic #04 fixture hash and start api on this stack.
+# The receiver binds 127.0.0.1:21093 inside its namespace. No host port is published.
+# Thresholds below are local defaults. Lag counts unread group entries; pending counts
+# deliveries awaiting ACK. Depth includes both. Gaps resolve after a quiet window;
+# historical coverage flags and quarantine records stay available for reconciliation.
+# Two failing database attempts within ALERT_WINDOW_SECONDS qualify as repeated writes.
+# Both firing and recovery require two observations. The SQLite outbox retries oldest first.
+x-observe: &observe
+  ALERT_WINDOW_SECONDS: ${ALERT_WINDOW_SECONDS:-90}
+
+x-monitor: &monitor
+  profiles: [alerts]
+  image: ${COMPOSE_PROJECT_NAME}-api
+  pull_policy: never
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: 5m, max-file: '2'}
+
+services:
+  api:
+    command: [python, -I, -m, ajazz_workbench.projection_signals, api, ajazz_workbench.main:app, --no-proxy-headers, --no-access-log, --lifespan, 'on', --host, '127.0.0.1', --port, '8000']
+    volumes: [projection_signals:/run/projection]
+  usage-projection:
+    environment:
+      <<: *observe
+      DINGTALK_CORP_ID: audit04-local
+    tmpfs: !reset []
+    volumes: [projection_signals:/run/projection]
+    command: [python, -I, -m, ajazz_workbench.projection_signals, usage, --heartbeat, /run/projection/heartbeat]
+  audit-projection:
+    environment: *observe
+    volumes: [projection_signals:/run/projection]
+    command: [python, -I, -m, ajazz_workbench.projection_signals, audit]
+  alert-receiver:
+    <<: *monitor
+    command: [python, -I, -m, ajazz_workbench.projection_receiver]
+    volumes: [alert_receipts:/var/lib/alerts]
+  projection-alerts:
+    <<: *monitor
+    network_mode: service:alert-receiver
+    depends_on:
+      alert-receiver: {condition: service_started}
+      usage-projection: {condition: service_started, required: false}
+      audit-projection: {condition: service_started, required: false}
+      redis: {condition: service_healthy}
+    environment:
+      <<: *observe
+      DINGTALK_CORP_ID: audit04-local
+      REDIS_URL: redis://redis:6379/0
+      ALERT_INTERVAL_SECONDS: ${ALERT_INTERVAL_SECONDS:-5}
+      ALERT_DEPTH: ${ALERT_DEPTH:-100}
+      ALERT_LAG: ${ALERT_LAG:-100}
+      ALERT_OLDEST_SECONDS: ${ALERT_OLDEST_SECONDS:-120}
+      ALERT_HEARTBEAT_SECONDS: ${ALERT_HEARTBEAT_SECONDS:-20}
+    command: [python, -I, -m, ajazz_workbench.projection_alerts]
+    volumes: [projection_signals:/run/projection:ro, projection_alerts:/var/lib/alerts]
+
+volumes:
+  projection_signals:
+  projection_alerts:
+  alert_receipts:

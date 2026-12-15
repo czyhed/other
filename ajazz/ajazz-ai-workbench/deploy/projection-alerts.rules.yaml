@@ -1,0 +1,14 @@
+# Prometheus rule group for Tencent Managed Service for Prometheus (TMP).
+# For the single monitored scope, mount projection.prom in a node_exporter textfile
+# collector and scrape it with the job label projection-alerts. Route ProjectionHealth
+# by projection and reason. Enable resolved notifications for the authorized receiver.
+groups:
+  - name: projection-alerts
+    rules:
+      - alert: ProjectionHealth
+        expr: ajazz_projection_alarm{job="projection-alerts"} == 1
+      - alert: ProjectionMonitorMissing
+        expr: |
+          (time() - ajazz_projection_sample_timestamp_seconds{job="projection-alerts"} > 60)
+          or absent(ajazz_projection_sample_timestamp_seconds{job="projection-alerts"})
+        for: 1m

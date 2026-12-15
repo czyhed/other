@@ -1,101 +1,168 @@
-import {useState} from 'react';
+import {useCallback, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {Icon} from '@ajazz/ui';
+import {AdminError} from '../api/adminHttp';
+import {eventPageSize, getEvents, getPolicy, savePolicy, testPolicy, type Change, type GovernanceEvent, type TestResult} from '../api/gatewayGovernance';
 import {getGateway} from '../api/telemetry';
-import {ReadingBody, useTelemetryReading} from '../features/TelemetryReading';
+import {DataState, LoadingHint} from '../components/DataState';
+import {modelName} from '../features/modelName';
+import {ReadingBody, useTelemetryReading, utcTime} from '../features/TelemetryReading';
 import {V3Dialog, V3PanelHead, V3Table, V3Tabs} from '../features/AdminV3';
 import type {FeaturePageProps} from '../shell/page';
+import {outcomes, PolicyDialogBody, Protection, Redaction, type Dialog, type Operation} from './GatewayForms';
+import {GatewayMasking} from './GatewayMasking';
+import {GatewayMaskingSettings} from './GatewayMaskingSettings';
 
-const tabs = [['redaction', '数据脱敏'], ['routes', '上游路由'], ['limits', '限流与重试'], ['log', '治理记录']] as const;
-const checkFields = [['消息正文', 'messages[].content'], ['系统提示', 'system / instructions'], ['工具参数', 'tool_calls[].function.arguments']] as const;
-const redactKinds = ['邮箱地址', '手机号码', '身份证号', '银行卡号', 'API 密钥和令牌', 'IPv4 地址'];
-const unavailable = '此功能尚未连接管理 API，暂不可用。';
+const tabs = [['observation', '脱敏观测'], ['redaction', '数据脱敏'], ['routes', '上游路由'],
+  ['limits', '限流与重试'], ['log', '治理记录']] as const;
 
 export function GatewayPage(props: FeaturePageProps) {
-  const [tab, setTab] = useState<typeof tabs[number][0]>('redaction');
-  const [dialog, setDialog] = useState<string>();
+  const [tab, setTab] = useState<typeof tabs[number][0]>('observation');
+  const navigation = <V3Tabs label="网关治理视图" items={tabs} value={tab} onChange={setTab} />;
   return <div className="admin-v3 v3-view">
-    <div className="v3-toolbar"><V3Tabs label="网关治理视图" items={tabs} value={tab} onChange={setTab} />
-      <button type="button" className="v3-btn" onClick={() => setDialog('测试脱敏与拦截')}><Icon name="activity" size={14} />测试脱敏与拦截</button>
-    </div>
-    {tab === 'redaction' && <section className="v3-view" aria-label="数据脱敏">
-      <div className="v3-governance-grid">
-        <section className="v3-card" aria-labelledby="redaction-title">
-          <V3PanelHead id="redaction-title" title="脱敏规则" icon="shield" action={<span className="v3-status">未接入</span>} />
-          <div className="v3-panel-content v3-form">
-            <label className="v3-check-line"><input type="checkbox" disabled />启用脱敏与术语拦截</label>
-            <fieldset disabled><legend>检查字段</legend><div className="v3-choices">
-              {checkFields.map(([label, hint]) => <label className="v3-choice" key={label}><input type="checkbox" /><span>{label}<small className="v3-secondary">{hint}</small></span></label>)}
-            </div></fieldset>
-            <fieldset disabled><legend>脱敏类型</legend><div className="v3-choices">
-              {redactKinds.map(label => <label className="v3-choice" key={label}><input type="checkbox" />{label}</label>)}
-            </div></fieldset>
-            <label>遮盖文本<input className="v3-field" placeholder="[已脱敏]" disabled /></label>
-            <div className="v3-dialog-actions"><button className="v3-btn v3-btn-primary" disabled>保存脱敏规则</button></div>
-          </div>
-        </section>
-        <section className="v3-card" aria-labelledby="glossary-title">
-          <V3PanelHead id="glossary-title" title="术语表拦截" icon="file" steel action={<button type="button" className="v3-btn v3-btn-primary"
-            onClick={() => setDialog('上传术语表')}><Icon name="plus" size={14} />上传术语表</button>} />
-          <p className="v3-panel-content v3-terms">选定字段命中启用术语时，拦截请求。支持单列 CSV 或每行一个术语的 TXT。</p>
-          <V3Table label="术语表" columns={['术语表', ['术语数', 'numeric'], '状态', ['操作', 'actions']]} empty="术语表接口未接入" />
-        </section>
-      </div>
-      <p className="v3-terms">治理配置尚未接入；此页面未读取或修改服务端脱敏规则。</p>
-    </section>}
-    {tab === 'routes' && <GatewayRoutes {...props} onDetails={setDialog} />}
-    {tab === 'limits' && <section className="v3-card v3-narrow-panel" aria-labelledby="limits-title">
-      <V3PanelHead id="limits-title" title="请求保护" icon="activity" steel action={<span className="v3-status">未接入</span>} />
-      <div className="v3-panel-content v3-form">
-        <label className="v3-check-line"><input type="checkbox" disabled />启用每个 API Key 的请求频率限制</label>
-        <div className="v3-form-fields"><label>每分钟请求上限<input type="number" className="v3-field" disabled /></label>
-          <label>单次上游超时（秒）<input type="number" className="v3-field" disabled /></label></div>
-        <label>最多重试次数<input type="number" className="v3-field" disabled /></label>
-        <label className="v3-check-line"><input type="checkbox" disabled />上游超时或 5xx 时尝试备用渠道</label>
-        <p className="v3-terms">流式响应开始输出后停止换渠道重试。{unavailable}</p>
-        <div className="v3-dialog-actions"><button className="v3-btn v3-btn-primary" disabled>保存请求保护</button></div>
-      </div>
-    </section>}
-    {tab === 'log' && <div className="v3-view"><section className="v3-card" aria-labelledby="governance-log-title">
-      <V3PanelHead id="governance-log-title" title="治理记录" icon="file" steel note="配置变更和测试" />
-      <V3Table label="治理记录列表" columns={['时间', '操作', '对象', '结果']} empty="治理记录接口未接入" />
-    </section><p className="v3-terms">只记录处理结果和命中数量，不在列表中展示请求正文。</p></div>}
-    {dialog && <V3Dialog title={dialog} onClose={() => setDialog(undefined)}>
-      <div className="v3-form">
-        {dialog === '测试脱敏与拦截' ? <>
-          <label>测试字段<select className="v3-field" disabled>{checkFields.map(([label]) => <option key={label}>{label}</option>)}</select></label>
-          <label>测试文本<textarea rows={4} className="v3-field" placeholder="输入一段模拟文本" disabled /></label>
-          <div className="v3-unit"><button className="v3-btn" disabled>填入脱敏示例</button><button className="v3-btn" disabled>填入拦截示例</button>
-            <button className="v3-btn v3-btn-primary" disabled>运行测试</button></div>
-        </> : dialog === '上传术语表' ? <>
-          <label>术语表文件<input type="file" className="v3-field" accept=".csv,.txt" disabled /></label>
-          <p className="v3-terms">使用 UTF-8 编码，CSV 可包含「术语」表头，TXT 每行一个术语。</p>
-          <label className="v3-check-line"><input type="checkbox" disabled />上传后立即启用拦截</label>
-          <div className="v3-dialog-actions"><button className="v3-btn v3-btn-primary" disabled>确认上传</button></div>
-        </> : <>
-          <label>优先级<input type="number" className="v3-field" disabled /></label>
-          <label className="v3-check-line"><input type="checkbox" disabled />启用这个渠道</label>
-          <div className="v3-dialog-actions"><button className="v3-btn v3-btn-primary" disabled>保存渠道</button></div>
-        </>}
-        <p className="v3-terms">{unavailable}</p>
-      </div>
-    </V3Dialog>}
+    {tab === 'redaction' || tab === 'limits' ? <Settings key={tab} {...props} tab={tab} navigation={navigation} /> : <>
+      <div className="v3-toolbar">{navigation}</div>
+      {tab === 'observation' && <GatewayMasking {...props} />}
+      {tab === 'routes' && <GatewayRoutes {...props} />}
+      {tab === 'log' && <Events {...props} />}
+    </>}
+    {tab === 'redaction' && props.isSuperadmin && <GatewayMaskingSettings {...props} />}
   </div>;
 }
 
-function GatewayRoutes(props: FeaturePageProps & {onDetails: (title: string) => void}) {
+async function replacement(file: File, enabled: boolean): Promise<Change | undefined> {
+  const format = file.name.split('.').pop()?.toLowerCase();
+  if (!file.name.includes('.') || (format !== 'csv' && format !== 'txt') || !file.size || file.size > 65536) return;
+  try {
+    const content = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer());
+    return {action:'replace', name:file.name, format, content, enabled};
+  } catch { return; }
+}
+
+function Settings(props: FeaturePageProps & {tab: 'redaction' | 'limits'; navigation: ReactNode}) {
+  const {result, refresh} = useTelemetryReading(getPolicy, props);
+  const [dialog, setDialog] = useState<Dialog>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [forbidden, setForbidden] = useState(false);
+  const [receipt, setReceipt] = useState<number>();
+  const [test, setTest] = useState<TestResult>();
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
+
+  function clear() { setError(''); setTest(undefined); setReceipt(undefined); }
+  function open(next?: Dialog) { clear(); setDialog(next); }
+  async function submit(operation: Operation) {
+    if (result.kind !== 'ready' || pending.current || props.signal.aborted || forbidden) return;
+    const revision = result.data.revision;
+    pending.current = new AbortController();
+    const signal = AbortSignal.any([props.signal, pending.current.signal]);
+    setBusy(true);
+    clear();
+    try {
+      if ('field' in operation) {
+        const data = await testPolicy(revision, operation.field, operation.text, props.csrf, signal);
+        if (!signal.aborted) setTest(data);
+        return;
+      }
+      const change = 'file' in operation ? await replacement(operation.file, operation.enabled) : operation;
+      if (signal.aborted) return;
+      if (!change) { setError('请选择不超过 64 KiB 的非空 UTF-8 CSV 或 TXT 文件。'); return; }
+      const saved = await savePolicy(revision, change, props.csrf, signal);
+      if (signal.aborted) return;
+      setDialog(undefined);
+      setReceipt(saved.revision);
+      refresh();
+    } catch (failure) {
+      if (signal.aborted) return;
+      const status = failure instanceof AdminError ? failure.status : 0;
+      if (status === 401) { props.expire(); return; }
+      if (status === 403) { setDialog(undefined); setForbidden(true); return; }
+      if (status === 409) {
+        setDialog(undefined);
+        setError('策略已变更，本次操作未执行。请重新核对最新修订后再操作。');
+        refresh();
+      } else if (status === 422 || status === 400 || status === 413) {
+        setError('file' in operation ? '术语表未保存，请核对文件名、列数、词条数量和长度。' : '提交内容无效，请核对输入后重试。');
+      } else if ('field' in operation) {
+        setError('未取得有效测试结果，请重新读取策略后再试。');
+      } else {
+        setDialog(undefined);
+        setError('保存结果尚未确认，请核对回读的策略后再操作。');
+        refresh();
+      }
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+
+  if (forbidden || result.kind !== 'ready') return <>
+    <div className="v3-toolbar">{props.navigation}</div>
+    {forbidden || result.kind === 'forbidden' ? <DataState kind="forbidden" /> : result.kind === 'loading' ? <LoadingHint /> :
+      <DataState kind="unavailable" title="网关策略暂不可用" retry={refresh}
+        message={receipt != null || error ? '未能回读策略，请重试后核对实际修订。' : undefined} />}
+  </>;
+  const policy = result.data;
+  const form = {policy, busy, submit};
+  return <>
+    <div className="v3-toolbar">{props.navigation}
+      <div className="v3-unit"><small>当前修订 {policy.revision}{policy.revision === 0 && '（部署默认）'}</small>
+        <button type="button" className="v3-btn" disabled={busy} onClick={() => open('测试脱敏与拦截')}><Icon name="activity" size={14} />测试脱敏与拦截</button>
+      </div>
+    </div>
+    {error && !dialog && <p role="alert">{error}</p>}
+    {receipt != null && (receipt === policy.revision ? <p role="status" className="v3-notice">已保存并回读修订 {receipt}。</p> :
+      <p role="alert">回读修订与提交结果不一致，请核对当前策略。</p>)}
+    {props.tab === 'redaction' ? <Redaction {...form} open={open} /> : <Protection {...form} />}
+    {dialog && <V3Dialog title={dialog} onClose={() => open()} busy={busy} scrollBody>
+      <PolicyDialogBody {...form} dialog={dialog} result={test} clear={clear} />
+      {error && <p role="alert">{error}</p>}
+    </V3Dialog>}
+  </>;
+}
+
+const actions: Record<GovernanceEvent['action'], string> = {
+  redaction:'脱敏规则', protection:'请求保护', test:'测试脱敏与拦截', glossary_replace:'上传或替换术语表',
+  glossary_enable:'启用术语表', glossary_disable:'停用术语表', glossary_remove:'移除术语表',
+};
+function Events(props: FeaturePageProps) {
+  const [offset, setOffset] = useState(0);
+  const read = useCallback((signal: AbortSignal) => getEvents(offset, signal), [offset]);
+  const {result, refresh} = useTelemetryReading(read, props);
+  return <section className="v3-card" aria-labelledby="governance-log-title">
+    <V3PanelHead id="governance-log-title" title="治理记录" icon="file" steel note="仅显示操作与测试结果，不记录正文"
+      action={<button type="button" className="v3-btn" onClick={() => offset ? setOffset(0) : refresh()}>刷新</button>} />
+    {result.kind === 'ready' ? <>
+      <V3Table label="治理记录列表" columns={['时间', '操作', '操作者', ['修订', 'numeric'], '结果', ['命中数', 'numeric']]}
+        empty={!result.data.length ? offset ? '没有更早的记录' : '暂无治理记录' : undefined}>
+        {result.data.map((event, index) => <tr key={index}>
+          <td><time dateTime={event.occurred_at}>{utcTime(event.occurred_at)}</time></td><td>{actions[event.action]}</td>
+          <td>{event.actor}</td><td className="v3-numeric">{event.revision}</td><td>{outcomes[event.outcome]}</td>
+          <td className="v3-numeric">{event.hit_count ?? '—'}</td>
+        </tr>)}
+      </V3Table>
+      {(offset > 0 || result.data.length === eventPageSize) && <div className="v3-panel-content v3-dialog-actions" role="group" aria-label="治理记录分页">
+        <button type="button" className="v3-btn" disabled={!offset} onClick={() => setOffset(offset - eventPageSize)}>上一页</button>
+        <span>第 {offset / eventPageSize + 1} 页</span>
+        <button type="button" className="v3-btn" disabled={result.data.length < eventPageSize} onClick={() => setOffset(offset + eventPageSize)}>下一页</button>
+      </div>}
+    </> : result.kind === 'loading' ? <LoadingHint /> : result.kind === 'forbidden' ? <DataState kind="forbidden" /> :
+      <DataState kind="unavailable" title="治理记录暂不可用" retry={refresh} />}
+  </section>;
+}
+
+function GatewayRoutes(props: FeaturePageProps) {
   const {result, refresh} = useTelemetryReading(getGateway, props);
   return <div className="v3-view"><section className="v3-card" aria-label="固定渠道清单">
-    <V3PanelHead id="routes-title" title="上游渠道" icon="network" steel note="优先级数字越小，越先尝试"
+    <V3PanelHead id="routes-title" title="上游渠道" icon="network" steel note="固定渠道与模型映射"
       action={<button type="button" className="v3-btn" onClick={refresh}>刷新</button>} />
     <div className="v3-reading"><ReadingBody result={result} subject="固定渠道清单">
-      {data => <V3Table label="上游渠道列表" columns={['渠道', '提供商', '角色', ['优先级', 'numeric'], '健康', ['操作', 'actions']]}
+      {data => <V3Table label="上游渠道列表" columns={['渠道', '模型名称']}
         empty={!data.channels.length ? '暂无固定渠道' : undefined}>
-        {data.channels.map(channel => <tr key={channel.id}><th scope="row">{channel.id}
-          <small className="v3-secondary">{channel.models.join('、') || '未列出模型'}</small></th>
-          <td>—</td><td>—</td><td className="v3-numeric">—</td><td><span className="v3-status">未检测</span></td>
-          <td className="v3-actions"><button type="button" className="v3-btn" onClick={() => props.onDetails('编辑渠道')}>编辑</button></td>
+        {data.channels.map(channel => <tr key={channel.id}><th scope="row">{channel.id}</th>
+          <td>{channel.models.map(modelName).join('、') || '未列出模型'}</td>
         </tr>)}
       </V3Table>}
     </ReadingBody></div>
-  </section><p className="v3-terms">渠道和模型来自网关只读清单。未返回的提供商、角色、优先级和健康状态不作推断。</p></div>;
+  </section><p className="v3-terms">此页显示网关固定渠道中的模型。工作台可用范围见「模型目录」。</p></div>;
 }

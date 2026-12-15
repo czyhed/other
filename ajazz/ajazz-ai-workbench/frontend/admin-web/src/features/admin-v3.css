@@ -34,6 +34,7 @@
 .admin-v3 :is(th, td) { white-space: nowrap; padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--admin-divider); }
 .admin-v3 th { font-weight: 600; color: var(--admin-muted); }
 .admin-v3 th[scope='row'] { color: var(--admin-ink); }
+.admin-v3 th.v3-model-employee-name { font-weight: 400; }
 .admin-v3 tbody tr:last-child > * { border-bottom: 0; }
 .admin-v3 :is(.v3-numeric, .v3-actions) { text-align: right; }
 .v3-model-count { font: 600 13px var(--admin-mono); }
@@ -47,6 +48,9 @@
 .v3-dialog { background: var(--admin-paper); color: var(--admin-ink); border: 1px solid var(--admin-line); border-radius: 12px; padding: 17px; width: min(620px, calc(100% - 32px)); max-height: 85dvh; box-shadow: 0 10px 36px var(--v3-shadow); }
 .v3-dialog::backdrop { background: #25282155; }
 .v3-dialog-head { margin-bottom: 12px; }
+.v3-dialog-scroll-body[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.v3-dialog-scroll-body .v3-dialog-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.v3-dialog-body { overflow: auto; }
 .v3-form { display: grid; gap: 13px; }
 .v3-form > label, .v3-form-fields label { display: grid; gap: 4px; }
 .v3-form-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
@@ -68,19 +72,8 @@
 .v3-warning { color: var(--v3-gold); }
 .v3-skill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .v3-skill-card { padding: 12px 15px; display: grid; justify-items: start; align-content: start; gap: 6px; overflow-wrap: anywhere; }
-.v3-brand { padding-inline: 8px; font-size: 15px; font-weight: 700; }
-.v3-brand small { display: block; margin-top: 3px; color: var(--admin-muted); font-size: 11px; font-weight: 400; }
-.admin-app-v3 .admin-nav { gap: 3px; }
-.v3-mobile-nav { display: none; }
-.admin-main-v3 .admin-topbar h1 { line-height: 1.45; }
-.admin-main-v3 .admin-topbar p { margin: 4px 0 0; color: var(--admin-muted); font-size: 13px; }
-@media (min-width: 681px) { .admin-main-v3:not(.admin-main-v3-models) { padding-inline-end: 24px; } }
 @media (max-width: 1090px) { .v3-governance-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 680px) {
-  .admin-app-v3 .admin-sidebar { display: none; }
-  .v3-mobile-nav { display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 12px; }
-  .v3-mobile-nav a { padding: 5px 8px; }
-  .admin-main-v3 .admin-topbar { margin-bottom: 12px; }
   :is(.admin-v3.v3-view, .admin-v3 .v3-view) { gap: 12px; }
   .v3-card { background: var(--admin-paper); }
   .v3-panel-head, .v3-panel-body, .v3-panel-content { padding-inline: 10px; }

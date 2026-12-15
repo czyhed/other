@@ -104,6 +104,9 @@ class UsageCoverage(BaseModel):
     collecting_since: AwareDatetime | None
     projected_through: AwareDatetime | None
     has_gaps: bool
+    pending_events: int | None = Field(ge=0, description="Unacknowledged events, not calls.")
+    oldest_pending_ms: int | None = Field(ge=0, description="Null if drained or unverifiable.")
+    known_loss: bool | None = Field(description="Recorded capture or projection loss, not backlog.")
 
 
 class UsageCostMetrics(BaseModel):
@@ -138,6 +141,8 @@ class CallMetadata(BaseModel):
     """
 
     call_id: UUID
+    request_id: UUID | None
+    queue_wait_ms: int | None
     employee_id: UUID
     employee_name: str | None
     department_id: UUID
@@ -154,6 +159,8 @@ class CallMetadata(BaseModel):
     usage_status: UsageStatus
     cost_usd: UsdEstimate | None
     price_version: str | None
+    input_usd_per_million: UsdEstimate | None
+    output_usd_per_million: UsdEstimate | None
 
 
 class UsagePage(BaseModel):
@@ -240,3 +247,29 @@ class UsageQueryErrorDetail(BaseModel):
 
 class UsageQueryError(BaseModel):
     error: UsageQueryErrorDetail
+
+
+class ReconciliationFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model_id: str = Field(min_length=1, max_length=256)
+
+
+class ComparisonCounts(BaseModel):
+    calls: int | None
+    tokens: int | None
+    unpriced: int | None
+
+
+class SourceTotals(ComparisonCounts):
+    cost_usd: UsdEstimate | None
+
+
+class UsageReconciliation(BaseModel):
+    model_id: str
+    period: Literal["7d"] = "7d"
+    reason: Literal["scope_unverified", "window_unverified", "model_unverified", "upstream_unavailable"] | None = None
+    window: UsageWindow | None = None
+    coverage: UsageCoverage | None = None
+    ledger: SourceTotals | None = None
+    magpie: SourceTotals | None = None
+    difference: ComparisonCounts | None = Field(default=None, description="Magpie minus observed ledger; unpriced attempts versus unpriced dispatches.")

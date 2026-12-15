@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 Period = Literal["today", "7d", "30d", "all"]
 Bucket = Literal["hour", "day", "week"]
@@ -59,11 +59,21 @@ class Quality(BaseModel):
     timed_calls: int | None = None
 
 
+class DisplayCny(BaseModel):
+    """Native aggregate preference. Null rate means display the original USD subtotal."""
+
+    rate: float | None = Field(strict=True, gt=0, lt=JS_NUMBER_LIMIT)
+    stale: bool = Field(strict=True)
+
+
 class Overview(MonitorView):
+    display_cny: DisplayCny | None = None
     quality: Quality = Field(default_factory=Quality)
     period: Period
     bucket: Bucket | None = None
     since: str | None = None
+    # Only set for an explicit source cutoff and a fully attributable model breakdown.
+    verified_until_exclusive: AwareDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
     metrics: Metrics = Field(default_factory=Metrics)
     pricing: Pricing = Field(default_factory=Pricing)
     series: list[Point] = Field(default_factory=list)

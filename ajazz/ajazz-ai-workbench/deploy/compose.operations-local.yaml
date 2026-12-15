@@ -1,0 +1,75 @@
+# Last overlay for docker-compose.yml + compose.usage-local.yaml + compose.audit-local.yaml.
+# All job effects are confined to the private Compose network and rehearsal volume.
+x-job: &job
+  profiles: [operations]
+  image: ${COMPOSE_PROJECT_NAME}-api
+  pull_policy: never
+  labels: {io.ajazz.audit.enterprise: audit05-local}
+  volumes: [operation_rehearsal:/rehearsal]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+
+services:
+  api:
+    environment:
+      DINGTALK_CORP_ID: audit05-local
+      ADMIN_ENTERPRISE_ID: audit05-local
+      ADMIN_ORIGIN: https://127.0.0.1:21053
+      ADMIN_SUPERUSER_PASSWORD_HASH: ${AUDIT05_FIXTURE_HASH:-}
+  audit-projection:
+    environment:
+      DINGTALK_CORP_ID: audit05-local
+  operation-probe:
+    <<: *job
+    profiles: [audit]
+    configs: [operation_probe]
+    command: [python, -I, /operation_probe]
+  deploy-api:
+    <<: *job
+    configs: [operation_probe]
+    command:
+      - sh
+      - -ec
+      - |
+        stage=$$(mktemp /rehearsal/release.XXXXXX)
+        trap 'rm -f "$$stage"' EXIT
+        cp /operation_probe "$$stage"
+        ln "$$stage" /rehearsal/release.py
+  restart-api:
+    <<: *job
+    pid: service:operation-probe
+    command:
+      - sh
+      - -ec
+      - |
+        test -s /rehearsal/release.py
+        old=$$(cat /rehearsal/boot)
+        kill -HUP 1
+        for i in 1 2 3 4 5; do
+          sleep 1
+          test "$$(cat /rehearsal/boot)" != "$$old" && exit 0
+        done
+        exit 1
+  backup-postgres:
+    <<: *job
+    image: postgres:16-alpine
+    environment: {PGPASSWORD: ajazz}
+    command:
+      - sh
+      - -ec
+      - |
+        stage=$$(mktemp /rehearsal/schema.XXXXXX)
+        trap 'rm -f "$$stage"' EXIT
+        pg_dump --schema-only -Fc -h postgres -U ajazz ajazz_workbench -f "$$stage"
+        pg_restore --list "$$stage" >/dev/null
+        ln "$$stage" /rehearsal/schema.dump
+  cleanup-postgres:
+    <<: *job
+    image: postgres:16-alpine
+    command: [rm, /rehearsal/schema.dump]
+
+configs:
+  operation_probe:
+    file: ./acceptance/operation_probe.py
+volumes:
+  operation_rehearsal: {}

@@ -7,7 +7,7 @@
 | 依赖 | 当前职责 |
 | --- | --- |
 | **FastAPI／Python 3.12+** | 注册 HTTP 路由、注入请求依赖，处理校验和异常。应用入口是 `ajazz_workbench.main:app`。 |
-| **PostgreSQL／异步 SQLAlchemy／Alembic** | 保存员工、部门、企业身份和企业 Skill 发布记录；数据库变更由迁移管理。 |
+| **PostgreSQL／异步 SQLAlchemy／Alembic** | 保存员工、部门、企业身份、企业 Skill、调用报表及本地普通管理员授权代次；数据库变更由迁移管理。 |
 | **Redis** | 保存登录票据、管理员和员工会话，以及网关生效策略、额度和调用账本。这里不只是可随意清空的缓存。 |
 | **钉钉** | 核验员工企业身份。员工登录和管理员登录使用独立凭据。 |
 | **Magpie** | 私网模型网关，提供模型目录和上游推理。AJAZZ 自己校验员工身份、模型授权和请求准入，不把这些决策交给 Magpie。 |
@@ -18,7 +18,9 @@ FastAPI 的启动生命周期创建 PostgreSQL 与 Redis 连接；[db.py](app/aj
 
 | 要维护的业务 | HTTP 入口与应用服务 | 持久化与共享规则 |
 | --- | --- | --- |
-| 管理员登录、CSRF、退出 | [登录路由](app/ajazz_admin/api/routes/auth.py)与[管理会话依赖](app/ajazz_admin/api/dependencies.py) | 会话保存在 Redis。`GET /api/admin/auth/me` 返回已核验会话的 CSRF Token 和部署配置账号的 `superadmin` 角色。普通管理员账号服务和管理侧钉钉授权待接入。 |
+| 管理员登录、CSRF、退出 | [登录路由](app/ajazz_admin/api/routes/auth.py)与[管理会话依赖](app/ajazz_admin/api/dependencies.py) | Redis 保存 Cookie 对应会话；`auth/me` 返回服务端核验的 `admin`／`superadmin` 及 CSRF Token。普通账号每次请求复核 PostgreSQL 的启用状态和授权代次。 |
+| 本地后台账号管理 | [账号路由](app/ajazz_admin/api/routes/admin_accounts.py)调用[账号服务](app/ajazz_admin/services/admin_accounts.py) | [账号仓储](app/ajazz_admin/repositories/admin_accounts.py)按企业锁定[独立账号](app/ajazz_workbench/models/admin_account.py)，启停、重置和绑定变更原子增加代次。仅超级管理员可维护；配置恢复账号不在网页可写集合。默认关闭，`ADMIN_LOCAL_ACCOUNTS_ENABLED` 仅在 local／development／test 生效；生产权威来源未核实，不能作为第二套生产账号库启用。 |
+| 管理员钉钉扫码 | [独立扫码路由](app/ajazz_admin/api/routes/dingtalk_auth.py)调用[扫码服务](app/ajazz_admin/services/dingtalk_login.py)与[提供方适配](app/ajazz_admin/adapters/dingtalk_admin.py) | [Redis 尝试仓储](app/ajazz_admin/repositories/dingtalk_attempts.py)保存 120 秒、浏览器绑定且一次性消费的状态。回调复查企业稳定身份、启用和授权代次；取消、新尝试、密码登录及退出阻止旧回调签发会话。独立管理应用及精确回调缺失时明确不可用，不继承员工 OAuth 配置。 |
 | 名册、调部门、启停 | [管理路由](app/ajazz_admin/api/routes/roster.py)调用[名册服务](app/ajazz_admin/services/roster.py) | [管理仓储](app/ajazz_admin/repositories/roster.py)按企业读取和锁定员工；预登记与员工扫码共用[身份建档](app/ajazz_workbench/repositories/roster.py)。 |
 | 管理模型授权 | [授权路由](app/ajazz_admin/api/routes/models.py)调用[授权服务](app/ajazz_admin/services/model_access.py) | [管理仓储](app/ajazz_admin/repositories/model_access.py)按修订写入授权；[共享读取逻辑](app/ajazz_workbench/repositories/model_access.py)提供准入和预览所用的策略快照。 |
 | 用量汇总和调用记录 | [报表路由](app/ajazz_admin/api/routes/usage.py)、[时间窗口与覆盖率](app/ajazz_admin/services/usage.py) | [报表仓储](app/ajazz_admin/repositories/usage.py)查询 PostgreSQL；[投影进程](app/ajazz_workbench/usage_projection.py)消费事件并更新同一份数据。 |
@@ -47,7 +49,8 @@ FastAPI 的启动生命周期创建 PostgreSQL 与 Redis 连接；[db.py](app/aj
 
 | 改动 | 就近测试 |
 | --- | --- |
-| 管理后台登录、越权和 CSRF | [test_admin.py](tests/test_admin.py)、[test_admin_error_boundary.py](tests/test_admin_error_boundary.py) |
+| 管理后台登录、越权、CSRF 和账号撤权 | [test_admin.py](tests/test_admin.py)、[test_admin_accounts.py](tests/test_admin_accounts.py)、[test_admin_error_boundary.py](tests/test_admin_error_boundary.py)；两种角色的模型授权→员工调用→用量查询见 [test_admin_mvp_integration.py](tests/test_admin_mvp_integration.py) |
+| 管理员扫码的授权、取消、过期和重放 | [test_admin_dingtalk.py](tests/test_admin_dingtalk.py)，通过 HTTP 边界与测试提供方核验；不替代已登记管理应用的本人真实扫码验收 |
 | 钉钉回调、员工名册与换票 | [test_workbench_auth.py](tests/test_workbench_auth.py)、[test_roster.py](tests/test_roster.py)、[test_auth_local_services.py](tests/test_auth_local_services.py) |
 | 员工推理、网关准入或用量 | [test_employee_inference.py](tests/test_employee_inference.py)、[test_gateway_calls.py](tests/test_gateway_calls.py)、[test_gateway_stream.py](tests/test_gateway_stream.py) |
 | 企业 Skill 发布与撤回 | [test_company_skill_routes.py](tests/test_company_skill_routes.py) |

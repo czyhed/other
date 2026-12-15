@@ -1,0 +1,31 @@
+{
+  "name": "ajazz-ai-platform",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AJAZZ AI Workbench, Admin, Desktop and local Harness Agent workspace",
+  "workspaces": [
+    "frontend/*",
+    "frontend/packages/*",
+    "local-agent/*",
+    "desktop/*"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev --workspace @ajazz/admin-web",
+    "review:desktop": "node frontend/workbench-web/scripts/review-server.mjs",
+    "dev:workbench-renderer": "npm run dev --workspace @ajazz/workbench-renderer",
+    "build:admin": "npm run build --workspace @ajazz/admin-web",
+    "build:workbench-renderer": "npm run build --workspace @ajazz/workbench-renderer",
+    "build:agent": "npm run build --workspace @ajazz/harness-agent",
+    "build:desktop-transition": "npm run build --workspace @ajazz/desktop-transition",
+    "build": "npm run build:admin && npm run build:workbench-renderer && npm run build:agent && npm run build:desktop-transition",
+    "dev:desktop-transition": "npm run build:agent && npm run build:workbench-renderer && npm run build:desktop-transition && npm run dev --workspace @ajazz/desktop-transition"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.5",
+    "@vitejs/plugin-react": "4.3.4",
+    "electron": "45.5.0",
+    "esbuild": "0.25.12",
+    "typescript": "5.7.2",
+    "vite": "6.4.6"
+  }
+}

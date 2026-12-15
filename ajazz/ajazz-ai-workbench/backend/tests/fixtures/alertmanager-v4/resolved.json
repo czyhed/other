@@ -1,0 +1,20 @@
+{
+  "version": "4",
+  "receiver": "local",
+  "status": "resolved",
+  "groupKey": "07eb635edbea0b28",
+  "groupLabels": {"alertname": "ProjectionHealth", "projection": "audit", "reason": "writes"},
+  "commonLabels": {"alertname": "ProjectionHealth", "projection": "audit", "reason": "writes"},
+  "commonAnnotations": {},
+  "externalURL": "",
+  "truncatedAlerts": 0,
+  "alerts": [{
+    "status": "resolved",
+    "labels": {"alertname": "ProjectionHealth", "projection": "audit", "reason": "writes"},
+    "annotations": {},
+    "startsAt": "1970-01-01T00:01:40Z",
+    "endsAt": "1970-01-01T00:02:10Z",
+    "generatorURL": "",
+    "fingerprint": "07eb635edbea0b28"
+  }]
+}

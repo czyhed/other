@@ -78,6 +78,11 @@ class MemoryRedis:
             del self.entries[key]
         return None
 
+    async def hmget(self, key, *fields):
+        # The auth-only fixture has no stored first-login default.
+        assert key == f"gateway:{CORP}:model-access"
+        return [None] * len(fields)
+
     async def expire(self, key, seconds):
         value = await self.get(key)
         if value is None:

@@ -1,0 +1,47 @@
+# Optional only after confirming that this Magpie is dedicated to one enterprise.
+# Combine with the server base and native Web overlay. Never publish a reader port.
+services:
+  api:
+    environment:
+      MAGPIE_MONITOR_SOCKET: /run/monitor/reader.sock
+    volumes:
+      - monitor_socket:/run/monitor:ro
+
+  magpie-reader:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "ajazz_admin.magpie_reader"]
+    environment:
+      PYTHONPATH: /app/app
+      MAGPIE_DEDICATED_ENTERPRISE_ID: ${MAGPIE_DEDICATED_ENTERPRISE_ID:?Confirm the dedicated instance first}
+      MAGPIE_MONITOR_PUBLIC_MODELS: ${MAGPIE_MONITOR_PUBLIC_MODELS:?Supply the public channel and model allowlist}
+      MAGPIE_MASKING_MANAGEMENT_ENABLED: "${MAGPIE_MASKING_MANAGEMENT_ENABLED:-false}"
+    restart: unless-stopped
+    networks: [private]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: none
+    secrets:
+      - source: monitor_web_key
+        target: magpie-web-key
+      - source: monitor_providers
+        target: providers.json
+    volumes:
+      - monitor_socket:/run/monitor
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect('/run/monitor/reader.sock'); s.close()"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+
+volumes:
+  monitor_socket:
+
+secrets:
+  monitor_web_key:
+    file: ${MAGPIE_READER_KEY_FILE:?Supply the raw Web key file for the reader only}
+  monitor_providers:
+    file: ${MAGPIE_READER_PROVIDERS_FILE:?Supply the approved static mapping}

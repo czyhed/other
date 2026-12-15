@@ -40,9 +40,7 @@ def public_alias(name: str) -> str:
 async def issue(
     store: Store, settings: Config, employee: VerifiedEmployee, ledger: Ledger, handle: SessionHandle
 ):
-    catalog = await employee_model_policy(
-        settings, employee.employee_id, ledger, department_id=employee.department_id
-    )
+    catalog = await employee_model_policy(settings, employee, ledger)
     if catalog.gateway_status != "ready":
         raise AuthError(503, "model_unavailable")
     models = {public_alias(m.id): m.id for m in catalog.models if m.capabilities.text}
@@ -66,9 +64,9 @@ async def complete(
 ):
     grant = await store.load("inference", handle)
     parent = await ledger.get(grant["parent"]) if grant else None
-    employee = await verified_subject(json.loads(parent) if parent else None, settings, db)
+    employee = await verified_subject(json.loads(parent) if parent else None, settings, db, request)
     call_id = uuid4()
-    usage = CallUsage.for_employee(settings, employee, ledger, call_id)
+    usage = CallUsage.for_employee(settings, employee, ledger, call_id, request)
     raw = bytearray()
     async for piece in request.stream():
         if len(raw) + len(piece) > LIMIT:
@@ -101,7 +99,7 @@ async def complete(
             ledger,
             call,
             usage=usage,
-            prepare_content=lambda pattern: prepare_payload(body, pattern),
+            prepare_content=lambda guard: prepare_payload(body, guard),
         )
         return await forward(reserved, body["model"])
     except AdmissionError as exc:

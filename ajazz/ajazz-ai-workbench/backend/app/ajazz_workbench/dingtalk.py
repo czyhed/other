@@ -77,13 +77,20 @@ async def _request(client: AsyncClient, method: str, path: str, **kwargs) -> dic
 
 
 @dataclass(frozen=True)
+class VerifiedDepartment:
+    external_id: str
+    name: str
+
+
+@dataclass(frozen=True)
 class VerifiedEmployee:
     enterprise_id: str
     stable_user_id: str
     name: str
+    department: VerifiedDepartment | None = None
 
 
-def _directory_request(app_token: str, path: str, payload: dict[str, str]) -> dict:
+def _directory_request(app_token: str, path: str, payload: dict[str, str | int]) -> dict:
     # This legacy endpoint requires a token in the query. httpx logs request URLs at INFO.
     # Use a direct TLS connection here, with wire debugging off and no redirect handling.
     query = urlencode({"access_token": app_token})
@@ -116,7 +123,9 @@ def _directory_request(app_token: str, path: str, payload: dict[str, str]) -> di
     return result
 
 
-def _internal_employee_name(app_token: str, union_id: str) -> str:
+def _verify_directory_employee(
+    app_token: str, enterprise_id: str, union_id: str
+) -> VerifiedEmployee:
     result = _directory_request(app_token, "/topapi/user/getbyunionid", {"unionid": union_id})
     contact_type = result.get("contact_type")
     if type(contact_type) is not int or contact_type not in (0, 1):
@@ -135,7 +144,33 @@ def _internal_employee_name(app_token: str, union_id: str) -> str:
     name = detail.get("name")
     if not isinstance(name, str) or len(name) > 128 or not name.isprintable() or not name.strip():
         raise ProviderUnavailable()
-    return name.strip()
+    department = _verified_department(app_token, detail.get("dept_id_list"))
+    return VerifiedEmployee(enterprise_id, union_id, name.strip(), department)
+
+
+def _verified_department(app_token: str, ids: object) -> VerifiedDepartment | None:
+    if not isinstance(ids, list) or len(ids) != 1:
+        return None
+    (department_id,) = ids
+    if type(department_id) is not int or not 0 < department_id < 2**63:
+        return None
+    try:
+        result = _directory_request(app_token, "/topapi/v2/department/get", {"dept_id": department_id})
+    except (ProviderDenied, ProviderUnavailable):
+        # This lookup is optional only after the enterprise employee has been verified.
+        return None
+    name = result.get("name")
+    returned_id = result.get("dept_id")
+    if (
+        type(returned_id) is not int
+        or returned_id != department_id
+        or not isinstance(name, str)
+        or len(name) > 128
+        or not name.isprintable()
+        or not name.strip()
+    ):
+        return None
+    return VerifiedDepartment(str(department_id), name.strip())
 
 
 class DingTalkProvider:
@@ -169,7 +204,7 @@ class DingTalkProvider:
             headers={"Accept-Encoding": "identity"},
         )
 
-    async def _directory_name(self, client: AsyncClient, union_id: str) -> str:
+    async def _directory_employee(self, client: AsyncClient, union_id: str) -> VerifiedEmployee:
         app = await _request(
             client,
             "POST",
@@ -177,7 +212,7 @@ class DingTalkProvider:
             json={"appKey": self._app_key, "appSecret": self._app_secret},
         )
         return await asyncio.to_thread(
-            _internal_employee_name, _opaque(app.get("accessToken")), union_id
+            _verify_directory_employee, _opaque(app.get("accessToken")), self._corp_id, union_id
         )
 
     async def employee_identity(self, code: str) -> VerifiedEmployee:
@@ -206,5 +241,4 @@ class DingTalkProvider:
             union_id = _opaque(profile.get("unionId"))
             if len(union_id) > 256:
                 raise ProviderUnavailable()
-            name = await self._directory_name(client, union_id)
-        return VerifiedEmployee(self._corp_id, union_id, name)
+            return await self._directory_employee(client, union_id)

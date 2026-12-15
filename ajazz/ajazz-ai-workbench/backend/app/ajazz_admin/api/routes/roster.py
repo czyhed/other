@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, Request, Response
 
 from ajazz_admin.api.dependencies import DB, Admin, AdminError, AdminRoute, Writer
 from ajazz_admin.contracts.roster import (
+    CreateDepartment,
     CreateEmployee,
     Departments,
     DepartmentView,
@@ -22,7 +23,20 @@ router = APIRouter(prefix="/api/admin", tags=["admin roster"], route_class=Admin
 @router.get("/departments")
 async def admin_departments(admin: Admin, db: DB) -> Departments:
     rows = await roster_service.list_departments(db, admin.policy.enterprise)
-    return Departments(items=[DepartmentView(id=id, name=name) for id, name in rows])
+    return Departments(
+        items=[DepartmentView(id=id, name=name, source=source) for id, name, source in rows]
+    )
+
+
+@router.post("/departments", status_code=201)
+async def admin_create_department(
+    data: CreateDepartment, request: Request, admin: Writer, db: DB
+) -> DepartmentView:
+    department_id = await roster_service.create_local_department(db, admin.policy.enterprise, data.name)
+    if department_id is None:
+        raise AdminError(409, "department_name_conflict")
+    request.state.admin_object = department_id
+    return DepartmentView(id=department_id, name=data.name, source="local")
 
 
 def employee_view(entry: roster_service.EmployeeDetails) -> EmployeeView:

@@ -7,12 +7,16 @@ from decimal import Decimal
 from ajazz_workbench.services.usage_events import UsageCoverage as CoverageMetadata
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ajazz_admin.contracts.gateway_overview import Overview
 from ajazz_admin.contracts.usage import (
+    ComparisonCounts,
+    SourceTotals,
     UsageBucket,
     UsageCalls,
     UsageCallsFilter,
     UsageCoverage,
     UsageCoverageStatus,
+    UsageReconciliation,
     UsageScope,
     UsageSummary,
     UsageSummaryFilter,
@@ -117,6 +121,46 @@ class UsageService:
             coverage=coverage,
         )
 
+    async def reconcile(self, enterprise: str, model_id: str, gateway: Overview) -> UsageReconciliation:
+        report = UsageReconciliation(model_id=model_id)
+        if gateway.scope != "dedicated":
+            report.reason = "scope_unverified"
+        elif gateway.state == "unavailable":
+            report.reason = "upstream_unavailable"
+        elif not gateway.since or not gateway.verified_until_exclusive or gateway.period != report.period:
+            report.reason = "window_unverified"
+        if report.reason:
+            return report
+        models = [row for row in gateway.models if row.id == model_id]
+        if len(models) != 1:
+            report.reason = "model_unverified"
+            return report
+        try:
+            filters = UsageTrendFilter.model_validate({
+                "from": gateway.since, "to": gateway.verified_until_exclusive,
+                "model_id": model_id, "bucket": "day",
+            })
+        except ValueError:
+            report.reason = "window_unverified"
+            return report
+        try:
+            ledger = await self.trend(enterprise, filters)
+        except InvalidUsageWindow:
+            report.reason = "window_unverified"
+            return report
+        totals, model = ledger.totals, models[0]
+        report.window, report.coverage = ledger.window, ledger.coverage
+        report.ledger = SourceTotals(calls=totals.dispatched_calls, tokens=totals.confirmed_tokens,
+                                     unpriced=totals.unpriced_calls, cost_usd=totals.cost_usd)
+        tokens = None if model.input_tokens is None or model.output_tokens is None else model.input_tokens + model.output_tokens
+        report.magpie = SourceTotals(calls=model.calls, tokens=tokens, unpriced=model.unpriced_calls, cost_usd=model.cost_usd)
+        differences = {}
+        for field in ComparisonCounts.model_fields:
+            left, right = getattr(report.magpie, field), getattr(report.ledger, field)
+            differences[field] = None if left is None or right is None else left - right
+        report.difference = ComparisonCounts(**differences)
+        return report
+
     async def _coverage(self, enterprise: str, window: UsageWindow) -> UsageCoverage:
         # Read before the SQL query: a newly committed checkpoint cannot certify an earlier read.
         metadata = await self._read_coverage(enterprise)
@@ -133,6 +177,9 @@ class UsageService:
             collecting_since=since,
             projected_through=through,
             has_gaps=metadata.has_gaps,
+            pending_events=metadata.pending_events,
+            oldest_pending_ms=metadata.oldest_pending_ms,
+            known_loss=metadata.known_loss,
         )
 
 

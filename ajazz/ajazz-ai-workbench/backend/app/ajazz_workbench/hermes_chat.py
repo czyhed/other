@@ -6,18 +6,16 @@ from contextlib import AsyncExitStack
 
 import httpx
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
 
-from ajazz_workbench.contracts.gateway_v1 import TokenUsage
 from ajazz_workbench.contracts.usage import UsageErrorCategory
-from ajazz_workbench.gateway_calls import AdmissionError, InferenceStreamResponse
+from ajazz_workbench.gateway_calls import AdmissionError, InferenceStreamResponse, PayloadGuard
 from ajazz_workbench.magpie_stream import (
     InvalidStream,
     UpstreamStreamError,
     _events,
     stream_error_category,
 )
-from ajazz_workbench.model_policy import magpie_client
+from ajazz_workbench.model_policy import gateway_usage, magpie_client
 
 LIMIT = 8 * 1024 * 1024
 FIELDS = {
@@ -40,21 +38,7 @@ FIELDS = {
 }
 
 
-def prepare_payload(body, pattern):
-    def mask(value):
-        if isinstance(value, str):
-            result = pattern.sub("[REDACTED]", value)
-            if pattern.search(result):
-                raise AdmissionError(403, "redaction_not_confirmed")
-            return result
-        if isinstance(value, list):
-            return [mask(item) for item in value]
-        if isinstance(value, dict):
-            if any(pattern.search(key) for key in value):
-                raise AdmissionError(403, "redaction_not_confirmed")
-            return {key: mask(item) for key, item in value.items()}
-        return value
-
+def prepare_payload(body, guard: PayloadGuard):
     messages = body.get("messages")
     if not isinstance(messages, list) or not messages:
         raise AdmissionError(400, "invalid_messages")
@@ -85,19 +69,19 @@ def prepare_payload(body, pattern):
                 raise AdmissionError(400, "unsupported_content")
         elif content is not None and not isinstance(content, str):
             raise AdmissionError(400, "unsupported_content")
-        for call in msg.get("tool_calls", []):
-            fn = call["function"]
-            fn["arguments"] = json.dumps(mask(json.loads(fn["arguments"])), ensure_ascii=False)
-    return json.dumps(mask({k: v for k, v in body.items() if k in FIELDS}), allow_nan=False)
-
-
-def _receipt(value: object) -> TokenUsage | None:
-    if value is None:
-        return None
-    try:
-        return TokenUsage.model_validate(value)
-    except ValidationError:
-        return None
+        guard.message(msg)
+    payload = {"messages": messages}
+    for key, value in body.items():
+        if key not in FIELDS or key == "messages":
+            continue
+        if key == "tools" and isinstance(value, list):
+            payload[key] = [guard.tool(tool, invocation=False) for tool in value]
+        elif key in ("tools", "tool_choice", "response_format"):
+            payload[key] = guard.tree("tool", value, preserve=True)
+        else:
+            payload[key] = guard.tree("message", value)
+    guard.check_keys(payload)
+    return json.dumps(payload, allow_nan=False)
 
 
 async def forward(reserved, alias):
@@ -107,12 +91,14 @@ async def forward(reserved, alias):
     streaming = False
     try:
         client = await resources.enter_async_context(
-            magpie_client(reserved.config, on_dispatch=reserved.usage.mark_dispatched)
+            magpie_client(
+                reserved.config, on_dispatch=reserved.usage.mark_dispatched,
+                protection=reserved.governance.protection,
+                default_timeout=httpx.Timeout(120, connect=3),
+            )
         )
         upstream = await resources.enter_async_context(
-            client.stream(
-                "POST", "/v1/chat/completions", json=payload, timeout=httpx.Timeout(120, connect=3)
-            )
+            client.stream("POST", "/v1/chat/completions", json=payload)
         )
         upstream.raise_for_status()
         mime = upstream.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -125,9 +111,10 @@ async def forward(reserved, alias):
                 finished_id = None
                 try:
                     finished = False
+                    truncated = False
                     async for row in _events(upstream):
                         if row == "[DONE]" and finished:
-                            state = "completed"
+                            state = "incomplete" if truncated else "completed"
                             error = None
                             yield b"data: [DONE]\n\n"
                             return
@@ -142,13 +129,14 @@ async def forward(reserved, alias):
                                 raise InvalidStream
                             reason = choice.get("finish_reason")
                             finished |= reason is not None
+                            truncated |= reason == "length"
                             terminal |= reason in ("stop", "length", "tool_calls", "content_filter", "function_call")
                         if chunk.get("object") == "chat.completion.chunk":
                             chunk_id = chunk.get("id")
                             if terminal and isinstance(chunk_id, str) and chunk_id:
                                 finished_id = chunk_id
                             if finished_id and chunk_id == finished_id and (terminal or not chunk["choices"]):
-                                reserved.usage.confirm(_receipt(chunk.get("usage")))
+                                reserved.usage.confirm(gateway_usage(chunk.get("usage")))
                         chunk["model"] = alias
                         yield ("data: " + json.dumps(chunk) + "\n\n").encode()
                 except (httpx.HTTPError, InvalidStream, ValueError, RecursionError) as exc:
@@ -161,7 +149,7 @@ async def forward(reserved, alias):
                     await reserved.ledger.hset(reserved.entry, "state", state)
                 finally:
                     if error is None:
-                        await reserved.usage.finish("completed")
+                        await reserved.usage.finish(state)
                     else:
                         await reserved.usage.fail(error)
 
@@ -183,10 +171,15 @@ async def forward(reserved, alias):
             raise InvalidStream
         reply["model"] = alias
         if reply.get("object") == "chat.completion":
-            reserved.usage.confirm(_receipt(reply.get("usage")))
-        await reserved.ledger.hset(reserved.entry, "state", "completed")
+            reserved.usage.confirm(gateway_usage(reply.get("usage")))
+        truncated = any(
+            isinstance(choice, dict) and choice.get("finish_reason") == "length"
+            for choice in reply["choices"]
+        )
+        state = "incomplete" if truncated else "completed"
+        await reserved.ledger.hset(reserved.entry, "state", state)
         response = JSONResponse(reply)
-        await reserved.usage.finish("completed")
+        await reserved.usage.finish(state)
         return response
     except (httpx.HTTPError, InvalidStream, ValueError, RecursionError) as exc:
         try:

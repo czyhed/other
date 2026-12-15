@@ -1,0 +1,22 @@
+{
+  "name": "@ajazz/admin-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5174",
+    "build": "tsc -b && vite build",
+    "test": "npm run build && electron tests/run.cjs"
+  },
+  "dependencies": {
+    "@ajazz/api-client": "0.1.0",
+    "@ajazz/contracts": "0.1.0",
+    "@ajazz/ui": "0.1.0",
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.0.2",
+    "@types/react-dom": "19.0.2"
+  }
+}

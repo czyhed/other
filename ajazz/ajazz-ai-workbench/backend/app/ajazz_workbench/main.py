@@ -4,9 +4,12 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from uuid import uuid4
 
 from ajazz_admin.api.dependencies import protect_admin_access_logs
+from ajazz_admin.api.routes.admin_accounts import router as admin_accounts_router
 from ajazz_admin.api.routes.admin_gateway import router as admin_gateway_router
+from ajazz_admin.api.routes.audit import router as admin_audit_router
 from ajazz_admin.api.routes.auth import router as admin_auth_router
 from ajazz_admin.api.routes.company_skills import router as company_admin_router
+from ajazz_admin.api.routes.dingtalk_auth import router as admin_dingtalk_router
 from ajazz_admin.api.routes.models import router as admin_models_router
 from ajazz_admin.api.routes.roster import router as admin_roster_router
 from ajazz_admin.api.routes.usage import router as admin_usage_router
@@ -23,6 +26,7 @@ from ajazz_workbench.api.routes.company_skills import workbench_router as compan
 from ajazz_workbench.api.routes.employee_inference import router as inference_router
 from ajazz_workbench.api.routes.health import ReadinessCheckError
 from ajazz_workbench.api.routes.workbench_auth import router as workbench_auth_router
+from ajazz_workbench.audit import observe
 from ajazz_workbench.config import get_settings
 from ajazz_workbench.middleware.auth_access_log import protect_access_logs
 from ajazz_workbench.middleware.request_id import RequestIdMiddleware
@@ -37,6 +41,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[dict[str, object]]:
         resources.push_async_callback(engine.dispose)
         redis = cache.create_redis_client()
         resources.push_async_callback(redis.aclose)
+        await observe(redis, None, get_settings().dingtalk_corp_id, 'application_start',
+                      actor='system', role='system', source='system')
         yield {
             "redis": redis,
             "session_factory": async_sessionmaker(engine, expire_on_commit=False),
@@ -55,6 +61,9 @@ api.include_router(api_router)
 api.include_router(workbench_auth_router)
 api.include_router(inference_router)
 api.include_router(admin_auth_router)
+api.include_router(admin_audit_router)
+api.include_router(admin_dingtalk_router)
+api.include_router(admin_accounts_router)
 api.include_router(admin_roster_router)
 api.include_router(admin_usage_router)
 api.include_router(admin_gateway_router)

@@ -4,10 +4,12 @@ Writes commit after the whole operation succeeds. The request session is closed
 (and any uncommitted transaction rolled back) by its owner on exit.
 """
 
+import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from ajazz_workbench import audit_management
 from ajazz_workbench.models import Department, Employee, EmploymentStatus
 from ajazz_workbench.repositories import roster
 from sqlalchemy.exc import NoResultFound
@@ -58,8 +60,31 @@ def _employee_details(employee: Employee, department: Department, verified: bool
     )
 
 
-async def list_departments(session: AsyncSession, enterprise: str) -> Sequence[tuple[UUID, str]]:
-    return await admin_roster.list_departments(session, enterprise)
+_LOCAL_PREFIX = "local:department:"
+
+
+def _department_source(external_id: str) -> str:
+    if external_id == "local:unassigned":
+        return "unassigned"
+    if external_id.startswith(_LOCAL_PREFIX):
+        return "local"
+    # Verified DingTalk department IDs are positive decimal integers. Leave legacy keys unlabeled.
+    if external_id.isascii() and external_id.isdecimal() and not external_id.startswith("0"):
+        return "dingtalk"
+    return "unknown"
+
+
+async def list_departments(session: AsyncSession, enterprise: str) -> Sequence[tuple[UUID, str, str]]:
+    rows = await admin_roster.list_departments(session, enterprise)
+    return [(row.id, row.name, _department_source(row.external_id)) for row in rows]
+
+
+async def create_local_department(session: AsyncSession, enterprise: str, name: str) -> UUID | None:
+    # The enterprise/external ID constraint deduplicates concurrent creates without matching DingTalk names.
+    external_id = _LOCAL_PREFIX + hashlib.sha256(name.casefold().encode()).hexdigest()
+    department_id = await admin_roster.insert_department(session, enterprise, external_id, name)
+    await session.commit()
+    return department_id
 
 
 async def list_employees(
@@ -97,7 +122,7 @@ async def preregister(
         raise InvalidRosterEntry from None
     row = await admin_roster.get_employee(session, enterprise, entry.employee_id)
     result = _employee_details(*row)
-    await session.commit()
+    await audit_management.commit(session, result.id)
     return result, created
 
 
@@ -123,5 +148,5 @@ async def update_employee(
     if changes.status is not None:
         employee.status = changes.status
     result = _employee_details(employee, department, verified)
-    await session.commit()
+    await audit_management.commit(session, result.id)
     return result

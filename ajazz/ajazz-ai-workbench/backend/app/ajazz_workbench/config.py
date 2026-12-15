@@ -6,7 +6,8 @@ from uuid import UUID
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from ajazz_workbench.contracts.usage import ScheduledUsagePrice
+from ajazz_workbench.contracts.model_access import RequiredModelBindings
+from ajazz_workbench.contracts.usage import PriceSchedule
 
 
 class GatewayConfig(BaseModel):
@@ -19,6 +20,7 @@ class GatewayConfig(BaseModel):
     verified_default_models: frozenset[str] = frozenset()
     # Populated only by the private server deployment loader.
     deployment_digest: str | None = None
+    explicit_department_ids: frozenset[UUID] = frozenset()
 
 
 class MagpieTestPolicy(GatewayConfig):
@@ -99,6 +101,14 @@ class Settings(BaseSettings):
     admin_superuser_password_hash: SecretStr = SecretStr("")
     admin_enterprise_id: str = ""
     admin_origin: str = ""
+    # Isolated local account authority only; never activate it in a deployed environment.
+    admin_local_accounts_enabled: bool = False
+    # Only after verifying the deployment's single recovery admin and PostgreSQL authority.
+    admin_account_authority_confirmation: str = Field(default="", repr=False)
+    # Separate registered OAuth application; never inherit the employee application or callback.
+    admin_dingtalk_app_key: str = ""
+    admin_dingtalk_app_secret: SecretStr = SecretStr("")
+    admin_dingtalk_callback_url: str = ""
     log_level: str = "INFO"
     database_url: str = "postgresql+asyncpg://ajazz:ajazz@localhost:5432/ajazz_workbench"
     redis_url: str = "redis://localhost:6379/0"
@@ -106,29 +116,27 @@ class Settings(BaseSettings):
     gateway_contract_version: str = "gateway.v1"
     model_policy_source: str = "test-only-unconfigured"
     magpie_test_policy: MagpieTestPolicy | None = Field(default=None, repr=False)
-    # Local-only monitor. Never default to the inference listener, policy or credentials.
+    # Production uses only a private reader socket. Local listeners remain development-only.
+    magpie_monitor_socket: Path | None = Field(default=None, repr=False)
     # Parse the operator's allowlist at read time: a malformed monitor must not break login.
     magpie_monitor_origin: str = Field(default="", repr=False)
     magpie_monitor_enterprise_id: str = ""
     magpie_monitor_providers_file: Path | None = Field(default=None, repr=False)
     magpie_monitor_public_models: str = Field(default="", repr=False)
+    # The Web process serves masking observations on a separate private listener.
+    magpie_web_origin: str = Field(default="", repr=False)
+    magpie_web_key_file: Path | None = Field(default=None, repr=False)
     gateway_enabled: bool = False
     gateway_deployment_file: Path | None = None
     # Only enable after the controlled cutover removes old API and publisher processes.
     admin_model_access_writes_enabled: bool = False
+    # Bindings disambiguate routes; they do not replace the required model list.
+    # An explicit empty list retains the unrestricted catalog for generic deployments.
+    admin_required_models: RequiredModelBindings | None = None
     public_web_provider: PublicWebProvider | None = Field(default=None, repr=False)
-    usage_price_schedule: tuple[ScheduledUsagePrice, ...] = Field(default=(), repr=False)
+    usage_versioned_events_enabled: bool = True
+    usage_price_schedule: PriceSchedule = Field(default=(), repr=False)
 
-    @field_validator("usage_price_schedule")
-    @classmethod
-    def require_unique_price_effective_times_and_versions(
-        cls, schedule: tuple[ScheduledUsagePrice, ...],
-    ) -> tuple[ScheduledUsagePrice, ...]:
-        if len({(rate.model_id, rate.effective_at) for rate in schedule}) != len(schedule):
-            raise ValueError("Price effective times must be unique per model")
-        if len({(rate.model_id, rate.version) for rate in schedule}) != len(schedule):
-            raise ValueError("Price versions must be unique per model")
-        return schedule
 
 
 @lru_cache

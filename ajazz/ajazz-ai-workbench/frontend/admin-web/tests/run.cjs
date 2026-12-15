@@ -17,7 +17,7 @@ const mime = { js:'text/javascript', css:'text/css', png:'image/png', jpg:'image
 
 async function fixture(name, run) {
   const isolated = session.fromPartition(`admin-${name}`);
-  let origin, route;
+  let origin, route, providerReturn;
   const requests = [], errors = [], blocked = [];
   const server = createServer(async (incoming, outgoing) => {
     try {
@@ -30,11 +30,12 @@ async function fixture(name, run) {
         for await (const chunk of incoming) chunks.push(chunk);
         const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
         response = await route(new Request(url, {method: incoming.method, headers: incoming.headers, body}));
-      } else if (path === '/' || /^\/assets\/[\w.-]+\.(js|css)$/.test(path) ||
+      } else if (path === '/' || path === '/admin/' || /^\/assets\/[\w.-]+\.(js|css)$/.test(path) ||
           /^\/assets\/(?:ajazz-mark-[\w-]+\.png|login-waves-[\w-]+\.jpg)$/.test(path)) {
-        const file = path === '/' ? 'index.html' : path.slice(1);
+        const isApp = path === '/' || path === '/admin/';
+        const file = isApp ? 'index.html' : path.slice(1);
         const data = await readFile(join(dist, file));
-        response = new Response(data, {headers:{'Content-Type': path === '/' ? 'text/html' : mime[file.split('.').pop()]}});
+        response = new Response(data, {headers:{'Content-Type': isApp ? 'text/html' : mime[file.split('.').pop()]}});
       } else {
         response = new Response(null, {status:404});
       }
@@ -45,13 +46,20 @@ async function fixture(name, run) {
       outgoing.writeHead(500).end();
     }
   });
-  server.listen(0, '127.0.0.1');
+  server.listen(Number(process.env.ADMIN_TEST_PORT || 0), '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
   isolated.webRequest.onBeforeRequest((details, cb) => {
-    const cancel = new URL(details.url).origin !== origin;
-    if (cancel) blocked.push(details.url);
-    cb({cancel});
+    const outside = new URL(details.url).origin !== origin;
+    if (outside && details.resourceType === 'mainFrame') {
+      const redirectPath = providerReturn?.(details.url);
+      if (redirectPath) {
+        cb({redirectURL: new URL(redirectPath, origin).href});
+        return;
+      }
+    }
+    if (outside) blocked.push('Unexpected external request');
+    cb({cancel: outside});
   });
   const win = new BrowserWindow({show:false, useContentSize:true, width:1930, height:815,
     webPreferences:{session:isolated, sandbox:true, backgroundThrottling:false}});
@@ -69,7 +77,9 @@ async function fixture(name, run) {
   const fill = (name,value) => js(`document.querySelector('[name="${name}"]').value = ${JSON.stringify(value)}`);
   try {
     await run({win, js, wait, text, click, fill, requests, origin, errors, blocked,
-      load: () => win.loadURL(origin), serve: handler => { route = handler; }});
+      load: path => win.loadURL(new URL(path ?? '/', origin).href),
+      serve: handler => { route = handler; },
+      returnFromProvider: handler => { providerReturn = handler; }});
     if (errors.length || blocked.length) throw Error([...errors, ...blocked].join('; '));
   } finally {
     win.destroy();
@@ -78,8 +88,8 @@ async function fixture(name, run) {
   }
 }
 
-const scenarios = ['login', 'roster', 'shell', 'telemetry',
-  ...['skills', 'usage', 'models'].filter(name => existsSync(join(__dirname, `${name}.cjs`))),
+const scenarios = ['login', 'roster', 'departments', 'shell', 'telemetry', 'audit',
+  ...['skills', 'usage', 'models', 'required-models', 'admin-accounts', 'admin-qr'].filter(name => existsSync(join(__dirname, `${name}.cjs`))),
 ];
 app.on('window-all-closed', () => { /* Each scenario owns its window; the runner exits after the last one. */ });
 app.whenReady().then(async () => {

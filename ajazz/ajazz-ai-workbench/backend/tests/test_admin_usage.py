@@ -111,6 +111,32 @@ async def test_cost_rollup_uses_call_time_department_and_only_dispatched_calls(r
     assert next(row for row in logs if row["status"] == "completed" and row["total_tokens"] is None)["cost_usd"] is None
 
 
+async def test_conflicting_receipts_leave_one_unpriced_call_across_reports(report):
+    http, record, window = report
+    price = {"version": "fixture-v1", "input_usd_per_million": "1", "output_usd_per_million": "2"}
+    call = {"call_id": uuid4(), "employee_id": uuid4(), "department_id": uuid4(), "price": price}
+    first = await record(8, **call)
+    await record(9, **call)
+
+    (detail,) = (await get_json(http, "calls", window))["items"]
+    assert (detail["usage_status"], detail["total_tokens"], detail["price_version"]) == (
+        "pending", None, "fixture-v1",
+    )
+    assert detail["cost_usd"] is None
+
+    for group in ("employee", "department"):
+        (row,) = (await get_json(http, "usage", window | {"group_by": group}))["items"]
+        assert (row["confirmed_tokens"], row["pending_usage_calls"]) == (None, 1)
+        assert (row["cost_usd"], row["unpriced_calls"]) == (None, 1)
+
+    params = window | {"bucket": "day", "dimension": "model"}
+    trend = await get_json(http, "usage/trend", params)
+    totals = trend["totals"]
+    assert (totals["cost_usd"], totals["unpriced_calls"]) == (None, 1)
+    (active,) = [p for p in trend["analysis"]["points"] if p["values"][0]["dispatched_calls"]]
+    assert active["values"] == [_analysis_value(first.model_id, 1, None, 1)]
+
+
 async def test_transfer_rollup_matches_drilldown(report):
     http, record, window = report
     employee, old_department, new_department = uuid4(), uuid4(), uuid4()
@@ -217,6 +243,9 @@ async def test_gapped_projection_is_partial_even_with_watermarks(report, deploym
         "collecting_since": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "projected_through": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "has_gaps": True,
+        "pending_events": None,
+        "oldest_pending_ms": None,
+        "known_loss": None,
     }
 
 
@@ -302,6 +331,8 @@ async def test_failed_receipts_count_and_predispatch_rejections_only_appear_in_l
     log = {item["status"]: item for item in logs["items"]}
     assert log["failed"] == {
         "call_id": str(failed.call_id),
+        "request_id": None,
+        "queue_wait_ms": None,
         "employee_id": str(employee.id),
         "employee_name": "员工甲",
         "department_id": str(old_department.id),
@@ -318,6 +349,8 @@ async def test_failed_receipts_count_and_predispatch_rejections_only_appear_in_l
         "usage_status": "confirmed",
         "cost_usd": None,
         "price_version": None,
+        "input_usd_per_million": None,
+        "output_usd_per_million": None,
     }
     assert (log["rejected"]["dispatched"], log["rejected"]["total_tokens"]) == (False, None)
 
@@ -829,6 +862,11 @@ async def test_admin_reads_real_projection_coverage_and_fails_closed_on_gap(
             end = datetime.now(UTC)
             await asyncio.sleep(0.01)
             await recorder.emit(event(current.id))
+            queued = (await get_json(http, "calls", {}))["coverage"]
+            assert queued.get("pending_events") == 5
+            assert queued["oldest_pending_ms"] >= 10
+            assert queued.get("known_loss") is False and queued["has_gaps"]
+            assert queued["status"] == "unavailable" and queued["projected_through"] is None
             assert (
                 await project_batch(redis, sessions, enterprise, consumer="admin-usage-test") == 5
             )
@@ -839,6 +877,8 @@ async def test_admin_reads_real_projection_coverage_and_fails_closed_on_gap(
             calls = await get_json(http, "calls", window)
             coverage = employees["coverage"]
             assert coverage["status"] == "complete" and not coverage["has_gaps"]
+            assert coverage["pending_events"] == 0 and coverage["oldest_pending_ms"] is None
+            assert coverage["known_loss"] is False
             assert datetime.fromisoformat(coverage["collecting_since"]) <= start
             assert datetime.fromisoformat(coverage["projected_through"]) >= end
             assert calls["coverage"] == departments["coverage"] == coverage
@@ -870,6 +910,9 @@ async def test_admin_reads_real_projection_coverage_and_fails_closed_on_gap(
                     "collecting_since": coverage["collecting_since"],
                     "projected_through": None,
                     "has_gaps": True,
+                    "pending_events": 0,
+                    "oldest_pending_ms": None,
+                    "known_loss": True,
                 }
             )
             rows = {item["group_id"]: item for item in gapped["items"]}

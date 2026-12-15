@@ -26,6 +26,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ajazz_workbench.audit import AuditSettings, observe
 from ajazz_workbench.auth_store import EMPLOYEE_SESSION_TTL, TicketStore
 from ajazz_workbench.cache import get_redis_client
 from ajazz_workbench.config import Settings, get_settings
@@ -53,11 +54,13 @@ from ajazz_workbench.gateway_calls import (
 from ajazz_workbench.model_policy import ModelTestError, employee_model_policy, run_model_test
 from ajazz_workbench.models import EmploymentStatus
 from ajazz_workbench.public_web import execute_public_web
+from ajazz_workbench.repositories.model_access import ModelAccessUnavailable
 from ajazz_workbench.repositories.roster import (
     RosterEntry,
     ensure_employee,
     find_employee_by_identity,
 )
+from ajazz_workbench.services.first_login_model_group import FirstLoginModelGroups
 
 COOKIE = "__Host-workbench-oauth"
 FLOW_TTL, CODE_TTL = 120, 30
@@ -94,6 +97,9 @@ class AuthRoute(APIRoute):
                 response = JSONResponse({"error": "invalid_request"}, 400)
             except (RedisError, SQLAlchemyError):
                 response = JSONResponse({"error": "service_unavailable"}, 503)
+            if response.status_code >= 400 and hasattr(request.state, 'login_audit'):
+                redis, enterprise = request.state.login_audit
+                await observe(redis, request, enterprise, 'login_failed', result='failure')
             response.headers.update(
                 {
                     "Cache-Control": "no-store",
@@ -129,7 +135,9 @@ def get_provider(settings: Config) -> DingTalkProvider:
     )
 
 
-def get_store(settings: Config, redis: Annotated[Redis, Depends(get_redis_client)]) -> TicketStore:
+def get_store(request: Request, settings: Config, redis: Annotated[Redis, Depends(get_redis_client)]) -> TicketStore:
+    if request.scope['route'].name in {'exchange', 'callback', 'desktop_result'}:
+        request.state.login_audit = redis, settings.dingtalk_corp_id
     return TicketStore(redis, settings.dingtalk_corp_id)
 
 
@@ -222,7 +230,7 @@ async def desktop_open(ticket: str, request: Request, store: Store, provider: Pr
 
 
 @router.post('/auth/desktop/result')
-async def desktop_result(fields: DesktopResult, store: Store, settings: Config, db: DB):
+async def desktop_result(request: Request, fields: DesktopResult, store: Store, settings: Config, db: DB):
     pending = await store.load('desktop', fields.request_id)
     if not pending or not secrets.compare_digest(pending['challenge'], digest(fields.code_verifier)):
         raise AuthError(400, 'invalid_grant')
@@ -232,11 +240,17 @@ async def desktop_result(fields: DesktopResult, store: Store, settings: Config, 
     if await store.load('desktop', fields.request_id, consume=True) != pending:
         raise AuthError(400, 'invalid_grant')
     if 'error' in result:
+        # The callback already recorded this denial when it stored the handoff.
+        if hasattr(request.state, 'login_audit'):
+            del request.state.login_audit
         raise AuthError(403, result['error'])
-    return await issue_employee_session(store, settings, db, result)
+    return await issue_employee_session(request, store, settings, db, result)
 
 
-async def handoff(store: TicketStore, flow: dict[str, str], **outcome: str) -> Response:
+async def handoff(request: Request, store: TicketStore, flow: dict[str, str], **outcome: str) -> Response:
+    if 'error' in outcome and hasattr(request.state, 'login_audit'):
+        redis, enterprise = request.state.login_audit
+        await observe(redis, request, enterprise, 'login_failed', result='failure')
     if 'delivery' in flow:
         await store.save_once('desktop-result', flow['delivery'], outcome, CODE_TTL)
         message = '已完成钉钉授权，可以返回工作台。' if 'uid' in outcome else '本次登录未完成，请返回工作台重试。'
@@ -282,31 +296,39 @@ async def callback(
         raise AuthError(400, "invalid_state")
     if error is not None:
         return await handoff(
-            store, flow,
+            request, store, flow,
             error=error if error in {"access_denied", "cancelled", "expired"} else "provider_error",
         )
     try:
         identity = await provider.employee_identity(value)
         if identity.enterprise_id != settings.dingtalk_corp_id:
-            return await handoff(store, flow, error="access_denied")
+            return await handoff(request, store, flow, error="access_denied")
         employee, _ = await ensure_employee(
             db,
             enterprise_id=identity.enterprise_id,
             stable_user_id=identity.stable_user_id,
             name=identity.name,
             verified=True,
+            verified_department=identity.department,
         )
         if not employee.verified or employee.status != EmploymentStatus.ACTIVE:
             await db.rollback()
-            return await handoff(store, flow, error="access_denied")
+            return await handoff(request, store, flow, error="access_denied")
+        first_login_groups = FirstLoginModelGroups(db, store.redis, identity.enterprise_id)
+        # First verification is independent of whether model traffic is currently enabled.
+        selection = await first_login_groups.prepare(
+            employee.employee_id, initialize=employee.first_verified_now
+        )
         await db.commit()  # Never mint a grant for an employee whose creation may still roll back.
+        if selection is not None:
+            await first_login_groups.apply(employee.employee_id, selection)
         subject = {
             "uid": identity.stable_user_id,
             "employee": str(employee.employee_id),
             "generation": str(employee.auth_generation),
         }
         if 'delivery' in flow:
-            return await handoff(store, flow, **subject)
+            return await handoff(request, store, flow, **subject)
         ticket = await store.issue(
             "grant",
             {
@@ -318,10 +340,11 @@ async def callback(
             CODE_TTL,
         )
     except ProviderDenied:
-        return await handoff(store, flow, error="access_denied")
-    except (ProviderUnavailable, SQLAlchemyError, RedisError):
-        return await handoff(store, flow, error="service_unavailable")
-    return await handoff(store, flow, code=ticket)
+        return await handoff(request, store, flow, error="access_denied")
+    except (ProviderUnavailable, ModelAccessUnavailable, SQLAlchemyError, RedisError):
+        await db.rollback()
+        return await handoff(request, store, flow, error="service_unavailable")
+    return await handoff(request, store, flow, code=ticket)
 
 
 def unique_fields(pairs: list[tuple]) -> dict:
@@ -366,10 +389,10 @@ async def exchange(request: Request, store: Store, settings: Config, db: DB):
     # Only the winner of GETDEL may mint a session. A bad verifier never consumes a ticket.
     if await store.load("grant", fields.code, consume=True) != grant:
         raise AuthError(400, "invalid_grant")
-    return await issue_employee_session(store, settings, db, grant)
+    return await issue_employee_session(request, store, settings, db, grant)
 
 
-async def issue_employee_session(store: TicketStore, settings: Settings, db: AsyncSession, grant: dict[str, str]):
+async def issue_employee_session(request: Request, store: TicketStore, settings: Settings, db: AsyncSession, grant: dict[str, str]):
     employee = await roster(db, settings, grant["uid"])
     if (
         not employee
@@ -384,6 +407,8 @@ async def issue_employee_session(store: TicketStore, settings: Settings, db: Asy
         {"uid": grant["uid"], "employee": grant["employee"], "generation": str(employee.auth_generation)},
         EMPLOYEE_SESSION_TTL,
     )
+    await observe(store.redis, request, settings.dingtalk_corp_id, 'login', actor=grant['uid'],
+                  role='employee', source='dingtalk')
     return WorkbenchToken(access_token=token, expires_in=EMPLOYEE_SESSION_TTL)
 
 
@@ -404,16 +429,28 @@ SessionHandle = Annotated[str, Depends(session_handle)]
 
 
 @router.post("/auth/logout", status_code=204, response_class=Response)
-async def logout(store: Store, handle: SessionHandle):
-    await store.revoke_session(handle)
+async def logout(request: Request, settings: Config, store: Store, handle: SessionHandle):
+    if AuditSettings().audit_enabled:
+        try:
+            subject = await store.load('session', handle, consume=True)
+        except (RedisError, ValueError):
+            # Revocation does not require readable attribution. Preserve legacy DEL semantics.
+            await store.revoke_session(handle)
+            subject = None
+        identity = {'actor': subject['uid'], 'role': 'employee', 'source': 'dingtalk'} if (
+            isinstance(subject, dict) and isinstance(subject.get('uid'), str)
+        ) else {}
+        await observe(store.redis, request, settings.dingtalk_corp_id, 'logout', **identity)
+    else:
+        await store.revoke_session(handle)
     return Response(status_code=204)
 
 
-async def session_employee(store: Store, settings: Config, db: DB, handle: SessionHandle):
-    return await verified_subject(await store.load("session", handle), settings, db)
+async def session_employee(request: Request, store: Store, settings: Config, db: DB, handle: SessionHandle):
+    return await verified_subject(await store.load("session", handle), settings, db, request)
 
 
-async def verified_subject(subject, settings: Config, db: DB):
+async def verified_subject(subject, settings: Config, db: DB, request: Request):
     if not subject:
         raise AuthError(401, "invalid_token")
     employee = await roster(db, settings, subject["uid"])
@@ -423,6 +460,7 @@ async def verified_subject(subject, settings: Config, db: DB):
         raise AuthError(403, "access_denied")
     if str(employee.auth_generation) != subject.get("generation", "0"):
         raise AuthError(401, "invalid_token")
+    request.state.verified_dingtalk_id = subject["uid"]
     return employee
 
 
@@ -505,12 +543,7 @@ async def me(
         name=employee.employee_name,
         department=employee.department_name,
         workspace_id=employee.employee_id,
-        model_policy=await employee_model_policy(
-            settings,
-            employee.employee_id,
-            ledger,
-            department_id=employee.department_id,
-        ),
+        model_policy=await employee_model_policy(settings, employee, ledger),
     )
 
 
@@ -522,7 +555,7 @@ async def gateway_call(
     employee: ActiveEmployee,
     ledger: Annotated[Redis, Depends(get_redis_client)],
 ):
-    usage = CallUsage.for_employee(settings, employee, ledger, request.call_id)
+    usage = CallUsage.for_employee(settings, employee, ledger, request.call_id, http_request)
     try:
         reserved = await admit_call(settings, employee, ledger, request, usage=usage)
     except AdmissionError as exc:
@@ -543,7 +576,7 @@ async def gateway_call(
 @router.post("/model-test", response_model=ModelTestResult)
 async def model_test(request: ModelTestRequest, settings: Config, employee: ActiveEmployee):
     try:
-        return await run_model_test(settings, employee.employee_id, request.model_id)
+        return await run_model_test(settings, employee, request.model_id)
     except ModelTestError as exc:
         status, code = {
             "unconfigured": (404, "model_test_unconfigured"),

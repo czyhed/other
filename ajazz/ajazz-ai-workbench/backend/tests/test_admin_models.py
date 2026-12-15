@@ -6,16 +6,17 @@ import logging
 from uuid import UUID, uuid4
 
 import pytest
-from ajazz_admin.contracts.model_access import ModelGroupCreate
 from ajazz_admin.repositories.model_access import AdminModelAccessRepository
 from ajazz_workbench.api.routes.employee_inference import public_alias
 from ajazz_workbench.config import get_settings
+from ajazz_workbench.contracts.model_access import ModelGroupCreate
 from ajazz_workbench.gateway_deployment import publish
 from ajazz_workbench.main import api
 from ajazz_workbench.models import Department, Employee, EmploymentStatus
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from test_admin import ORIGIN, client, login, settings
+from test_gateway_calls import call
 from test_model_access_runtime import CHAT, MODEL_SESSION, A, B
 
 
@@ -37,6 +38,7 @@ async def admin_models(deployed, monkeypatch):
         gateway.dingtalk_corp_id,
         gateway_enabled=True,
         gateway_deployment_file=path,
+        admin_required_models=(),  # This fixture exercises the generic two-model deployment.
     )
     monkeypatch.setitem(api.dependency_overrides, get_settings, lambda: config)
     async with client() as admin:
@@ -86,6 +88,7 @@ async def test_catalog_projects_only_public_model_fields_and_cutover_state(admin
             },
         ],
         "writes_enabled": False,
+        "required_models": None,
     }
     assert response.headers["cache-control"] == "no-store"
 
@@ -390,12 +393,99 @@ async def test_ambiguous_or_empty_catalog_never_means_all_models(writable_models
         )
     ).status_code == 503
     catalog.clear()
-    assert (await admin.get("models")).json() == {"items": [], "writes_enabled": True}
+    assert (await admin.get("models")).json() == {
+        "items": [], "writes_enabled": True, "required_models": None,
+    }
     after = (await admin.get(emp)).json()
     assert after["effective_model_ids"] == []
     assert after["inactive_models"] == [{"model_id": A, "reason": "not_in_catalog"}]
     assert after["revision"] == initial["revision"]
     assert await ledger.xlen(prefix + ":model-access:audit") == 0
+
+
+async def test_employee_catalog_matches_native_and_gateway_text_admission(writable_models, magpie):
+    admin, headers, _, desktop, signed_in, calls, _, _, employee, dept = writable_models
+    url = f"employees/{employee}/model-access"
+    before = (await admin.get(url)).json()
+    saved = await admin.put(
+        url, headers=headers, json={
+            "mode": "custom", "model_ids": [A, B],
+            "expected_revision": before["revision"], "expected_department_id": dept,
+        },
+    )
+    assert saved.status_code == 200
+    old = (await desktop.post(MODEL_SESSION, headers=signed_in)).json()
+    assert old["models"] == [public_alias(A), public_alias(B)]
+
+    magpie[1][0]["modalities"]["input"] = ["image"]
+    ticket = (await desktop.post(MODEL_SESSION, headers=signed_in)).json()
+    assert ticket["models"] == [public_alias(B)]
+    native = await desktop.post(
+        CHAT, headers={"Authorization": "Bearer " + old["access_token"]},
+        json={"model": public_alias(A), "messages": [{"role": "user", "content": "test"}]},
+    )
+    request = call() | {"model_policy_version": "admin-models-1", "redaction_policy_version": None}
+    direct = await desktop.post("gateway/calls", headers=signed_in, json=request)
+    assert (native.status_code, direct.status_code) == (403, 403)
+    assert not [row for row in calls if row[0] == "POST"]
+    policy = (await desktop.get("me", headers=signed_in)).json()["model_policy"]
+    assert [model["id"] for model in policy["models"]] == [B]
+
+
+async def test_old_native_ticket_loses_last_text_capable_model(admin_models, magpie):
+    _, _, _, desktop, signed_in, calls, *_ = admin_models
+    issued = await desktop.post(MODEL_SESSION, headers=signed_in)
+    assert issued.status_code == 200
+    ticket = issued.json()
+    assert ticket["models"] == [public_alias(A)]
+
+    magpie[1][0]["modalities"]["input"] = ["image"]
+    denied = await desktop.post(
+        CHAT,
+        headers={"Authorization": "Bearer " + ticket["access_token"]},
+        json={"model": public_alias(A), "messages": [{"role": "user", "content": "test"}]},
+    )
+    assert denied.status_code == 503
+    assert denied.json() == {"error": "gateway_unavailable"}
+    assert not [row for row in calls if row[0] == "POST"]
+
+
+async def test_image_only_employee_grant_is_configured_but_not_effective(writable_models, magpie):
+    admin, headers, _, desktop, signed_in, _, _, _, employee, dept = writable_models
+    url = f"employees/{employee}/model-access"
+    magpie[1][0]["modalities"]["input"] = ["image"]
+    catalog = (await admin.get("models")).json()["items"]
+    assert catalog[0]["id"] == A and not catalog[0]["capabilities"]["text"]
+    before = (await admin.get(url)).json()
+    saved = await admin.put(
+        url, headers=headers, json={
+            "mode": "custom", "model_ids": [A],
+            "expected_revision": before["revision"], "expected_department_id": dept,
+        },
+    )
+    assert saved.status_code == 200
+    preview = (await admin.get(url)).json()
+    assert preview == saved.json()
+    assert preview["configured_model_ids"] == [A]
+    assert preview["effective_model_ids"] == []
+    assert preview["inactive_models"] == [{"model_id": A, "reason": "text_not_supported"}]
+    policy = (await desktop.get("me", headers=signed_in)).json()["model_policy"]
+    assert policy["models"] == [] and policy["gateway_status"] == "no-access"
+    assert (await desktop.post(MODEL_SESSION, headers=signed_in)).status_code == 503
+
+    magpie[1][0]["modalities"]["input"] = ["text", "image"]
+    restored = (await admin.get(url)).json()
+    assert restored["effective_model_ids"] == [A] and restored["inactive_models"] == []
+    assert restored["revision"] == preview["revision"]
+
+
+async def test_department_preview_keeps_non_text_grant_inactive(admin_models, magpie):
+    admin, *_, department = admin_models
+    magpie[1][0]["modalities"]["input"] = ["image"]
+    preview = (await admin.get(f"departments/{department}/model-access")).json()
+    assert preview["configured_model_ids"] == [A, B]
+    assert preview["effective_model_ids"] == [B]
+    assert preview["inactive_models"] == [{"model_id": A, "reason": "text_not_supported"}]
 
 
 async def test_department_withdrawal_revokes_old_native_ticket_without_erasing_personal_access(

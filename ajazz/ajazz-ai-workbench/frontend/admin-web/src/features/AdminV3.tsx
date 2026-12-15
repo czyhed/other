@@ -32,10 +32,17 @@ export function V3Table({label, columns, children, empty}: {
   </div></div>;
 }
 
-export function V3Dialog({title, onClose, busy = false, children}: {
-  title: string; onClose: () => void; busy?: boolean; children: ReactNode;
+export function V3Dialog({title, onClose, busy = false, scrollBody = false, children}: {
+  title: string; onClose: () => void; busy?: boolean; scrollBody?: boolean; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (!busy) return;
+    // Chromium can dispatch a non-cancelable cancel event on Escape.
+    const dialog = ref.current!;
+    dialog.setAttribute('closedby', 'none');
+    return () => dialog.removeAttribute('closedby');
+  }, [busy]);
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const opener = document.activeElement;
@@ -45,9 +52,12 @@ export function V3Dialog({title, onClose, busy = false, children}: {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
-  return <dialog className="v3-dialog" ref={ref} aria-labelledby="v3-dialog-title" aria-busy={busy} onCancel={event => {
-    event.preventDefault();
-    if (!busy) onClose();
-  }}><header className="v3-dialog-head"><h2 id="v3-dialog-title">{title}</h2>
-    <button type="button" className="v3-btn" onClick={onClose} disabled={busy}>关闭</button></header>{children}</dialog>;
+  return <dialog className={scrollBody ? 'v3-dialog v3-dialog-scroll-body' : 'v3-dialog'} ref={ref}
+    aria-labelledby="v3-dialog-title" aria-busy={busy} onCancel={event => {
+      event.preventDefault();
+      if (!busy) onClose();
+    }}><header className="v3-dialog-head"><h2 id="v3-dialog-title">{title}</h2>
+      <button type="button" className="v3-btn" onClick={onClose} disabled={busy}>关闭</button></header>
+    {scrollBody ? <div className="v3-dialog-body">{children}</div> : children}
+  </dialog>;
 }

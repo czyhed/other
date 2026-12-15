@@ -3,15 +3,29 @@ import re
 from collections.abc import Set as AbstractSet
 from uuid import UUID, uuid4
 
-from ajazz_workbench.contracts.model_access import ModelAccessSnapshot
+from ajazz_workbench import audit_management
+from ajazz_workbench.contracts.model_access import (
+    EmployeeModelAccessMode,
+    ModelAccessSnapshot,
+    ModelGroup,
+    ModelGroupCreate,
+)
 from ajazz_workbench.repositories.model_access import (
+    FIRST_LOGIN_GROUP,
+    FIRST_LOGIN_REVISION,
+    FIRST_LOGIN_SNAPSHOT,
     ModelAccessRepository,
     ModelAccessUnavailable,
     access_key,
+    first_login_snapshot_id,
+    model_groups_key,
+    parse_model_group,
 )
-from pydantic import ValidationError
 
-from ajazz_admin.contracts.model_access import ModelAccessTarget, ModelGroup, ModelGroupCreate
+from ajazz_admin.contracts.model_access import (
+    FirstLoginDefault,
+    ModelAccessTarget,
+)
 
 
 class ModelAccessConflict(Exception):
@@ -44,17 +58,7 @@ return 'created'
 
 
 def _groups_key(enterprise: str) -> str:
-    return access_key(f"gateway:{enterprise}") + ":groups"
-
-
-def _parse_group(field: str, value: str) -> ModelGroup:
-    try:
-        group = ModelGroup.model_validate_json(value)
-    except ValidationError:
-        raise ModelAccessUnavailable from None
-    if field != f"id:{group.id}":
-        raise ModelAccessUnavailable
-    return group
+    return model_groups_key(f"gateway:{enterprise}")
 
 
 _CAS = """
@@ -84,25 +88,93 @@ return revision
 """
 
 
+_SAVE_FIRST_LOGIN_DEFAULT = """
+local access, deployment, groups = KEYS[1], KEYS[2], KEYS[3]
+local snapshot = ARGV[8]
+if snapshot ~= '' then
+    local kind = redis.call('TYPE',groups).ok
+    if kind ~= 'hash' and kind ~= 'none' then return 'unavailable' end
+end
+local group_field, revision_field, expected, group, actor, digest =
+    ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6]
+-- Clearing stops future assignments and is safe even while the gateway is unavailable.
+if group ~= '' and (redis.call('GET',deployment) ~= digest or
+                    redis.call('HGET',access..':baseline','digest') ~= digest) then
+    return 'unavailable'
+end
+local current = redis.call('HGET',access,revision_field) or '0'
+if current ~= expected then return 'conflict' end
+local revision = tonumber(current) + 1
+local now = redis.call('TIME')
+local audit = redis.pcall('XADD',access..':audit','*','actor',actor,'target','first-login-default',
+    'action',group=='' and 'clear' or 'set','result','saved','revision',revision,'timestamp',now[1])
+if type(audit)=='table' and audit.err then return 'unavailable' end
+-- Previous readers resolve the active ID from the group store. The new group list hides this ID.
+if snapshot ~= '' then redis.call('HSET',groups,'id:'..group,snapshot) end
+redis.call('HSET',access,revision_field,revision,group_field,group,ARGV[7],snapshot)
+return revision
+"""
+
+
 class AdminModelAccessRepository(ModelAccessRepository):
+    async def first_login_default(self, enterprise: str) -> FirstLoginDefault:
+        revision, group_id, group = await self.first_login_default_record(
+            enterprise, allow_unavailable_group=True
+        )
+        return FirstLoginDefault(
+            revision=revision, model_group_id=group_id, model_ids=group.model_ids if group else None
+        )
+
+    async def save_first_login_default(
+        self, enterprise: str, expected_revision: int, actor: str, *, deployment_digest: str,
+        group: ModelGroup | None, snapshot: bool,
+    ) -> FirstLoginDefault:
+        prefix = f"gateway:{enterprise}"
+        result = await audit_management.evaluate(self.ledger,
+            _SAVE_FIRST_LOGIN_DEFAULT,
+            3,
+            access_key(prefix),
+            prefix + ":deployment",
+            _groups_key(enterprise),
+            FIRST_LOGIN_GROUP,
+            FIRST_LOGIN_REVISION,
+            str(expected_revision),
+            str(group.id) if group else "",
+            actor,
+            deployment_digest,
+            FIRST_LOGIN_SNAPSHOT,
+            group.model_dump_json() if group and snapshot else "", resource=group.id if group else None,
+        )
+        if result == "conflict":
+            raise ModelAccessConflict
+        if result == "unavailable":
+            raise ModelAccessUnavailable
+        return FirstLoginDefault(
+            revision=result, model_group_id=group.id if group else None,
+            model_ids=group.model_ids if group else None,
+        )
+
     async def list_groups(self, enterprise: str) -> list[ModelGroup]:
         fields = await self.ledger.hgetall(_groups_key(enterprise))
+        snapshot = f"id:{first_login_snapshot_id(enterprise)}"
         groups = [
-            _parse_group(key, value) for key, value in fields.items() if key.startswith("id:")
+            parse_model_group(key, value)
+            for key, value in fields.items()
+            if key.startswith("id:") and key != snapshot
         ]
         return sorted(groups, key=lambda group: group.name.casefold())
 
     async def get_group(self, enterprise: str, group_id: UUID) -> ModelGroup | None:
         field = f"id:{group_id}"
         value = await self.ledger.hget(_groups_key(enterprise), field)
-        return _parse_group(field, value) if value is not None else None
+        return parse_model_group(field, value) if value is not None else None
 
     async def create_group(
         self, enterprise: str, data: ModelGroupCreate, *, deployment_digest: str
     ) -> ModelGroup:
         group = ModelGroup(id=uuid4(), name=data.name, model_ids=sorted(set(data.model_ids)))
         prefix = f"gateway:{enterprise}"
-        result = await self.ledger.eval(
+        result = await audit_management.evaluate(self.ledger,
             _CREATE_GROUP,
             3,
             _groups_key(enterprise),
@@ -112,7 +184,7 @@ class AdminModelAccessRepository(ModelAccessRepository):
             f"name:{group.name.casefold()}",
             group.model_dump_json(),
             _MAX_GROUPS,
-            deployment_digest,
+            deployment_digest, resource=group.id,
         )
         if result == "conflict":
             raise ModelGroupConflict
@@ -129,9 +201,14 @@ class AdminModelAccessRepository(ModelAccessRepository):
         department: UUID | None,
         *,
         deployment_digest: str | None = None,
+        explicit_department_ids: frozenset[UUID] = frozenset(),
+        proposed_mode: EmployeeModelAccessMode | None = None,
+        has_first_login_selection: bool = False,
     ) -> ModelAccessSnapshot:
         snapshot, _ = await self._read(
-            enterprise, employee, department, expected_digest=deployment_digest, include_groups=True
+            enterprise, employee, department, expected_digest=deployment_digest, include_groups=True,
+            explicit_department_ids=explicit_department_ids, proposed_mode=proposed_mode,
+            has_first_login_selection=has_first_login_selection,
         )
         return snapshot
 
@@ -164,7 +241,7 @@ class AdminModelAccessRepository(ModelAccessRepository):
         ):
             raise ValueError("invalid model access list")
         prefix = f"gateway:{enterprise}"
-        result = await self.ledger.eval(
+        result = await audit_management.evaluate(self.ledger,
             _CAS,
             2,
             prefix,
@@ -173,7 +250,7 @@ class AdminModelAccessRepository(ModelAccessRepository):
             f"{target.kind}:{target.id}",
             json.dumps(None if change is None else sorted(change)),
             actor,
-            str(model_group_id or ""),
+            str(model_group_id or ""), resource=target.id,
         )
         if result == "conflict":
             raise ModelAccessConflict()

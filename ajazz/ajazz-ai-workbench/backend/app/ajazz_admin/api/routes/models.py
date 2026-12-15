@@ -3,6 +3,7 @@
 from functools import partial
 from uuid import UUID
 
+from ajazz_workbench.contracts.model_access import ModelGroup, ModelGroupCreate
 from ajazz_workbench.repositories.model_access import ModelAccessUnavailable
 from fastapi import APIRouter, Request
 
@@ -21,8 +22,8 @@ from ajazz_admin.contracts.model_access import (
     DepartmentModelAccessWrite,
     EmployeeModelAccess,
     EmployeeModelAccessWrite,
-    ModelGroup,
-    ModelGroupCreate,
+    FirstLoginDefault,
+    FirstLoginDefaultWrite,
     ModelGroups,
     _ErrorResponse,
 )
@@ -84,10 +85,9 @@ def _admin_error(exc: Exception) -> AdminError:
 async def admin_models(admin: Admin, db: DB, cache: Cache, config: Config) -> AdminCatalog:
     access = AdminModelAccess(db, cache, config, admin.policy.enterprise)
     try:
-        items = await access.catalog()
+        return await access.catalog()
     except ModelAccessUnavailable as exc:
         raise _admin_error(exc) from None
-    return AdminCatalog(items=items, writes_enabled=config.admin_model_access_writes_enabled)
 
 
 @router.get("/model-groups")
@@ -129,6 +129,28 @@ async def admin_create_model_group(
     return group
 
 
+@router.get("/model-groups/first-login-default")
+async def admin_first_login_default(admin: Admin, db: DB, cache: Cache, config: Config) -> FirstLoginDefault:
+    access = AdminModelAccess(db, cache, config, admin.policy.enterprise)
+    try:
+        return await access.first_login_default()
+    except ModelAccessUnavailable as exc:
+        raise _admin_error(exc) from None
+
+
+@router.put("/model-groups/first-login-default", responses=_WRITE_ERRORS)
+async def admin_save_first_login_default(
+    data: FirstLoginDefaultWrite, request: Request, admin: Writer, db: DB, cache: Cache, config: Config
+) -> FirstLoginDefault:
+    access = AdminModelAccess(db, cache, config, admin.policy.enterprise)
+    try:
+        saved = await access.save_first_login_default(data, admin.actor)
+    except (TargetNotFound, ModelAccessConflict, ModelAccessUnavailable, WritesDisabled, ModelsNotApproved) as exc:
+        raise _admin_error(exc) from None
+    request.state.admin_object = saved.model_group_id or "first-login-default"
+    return saved
+
+
 @router.get("/departments/{id}/model-access", responses=_READ_ERRORS)
 async def admin_department_model_access(
     id: UUID, admin: Admin, db: DB, cache: Cache, config: Config
@@ -158,7 +180,7 @@ async def admin_save_department_model_access(
         on_target=partial(setattr, request.state, "admin_object"),
     )
     try:
-        return await access.department(id, write=data, actor=admin.policy.actor)
+        return await access.department(id, write=data, actor=admin.actor)
     except (
         TargetNotFound,
         ModelAccessConflict,
@@ -199,7 +221,7 @@ async def admin_save_employee_model_access(
         on_target=partial(setattr, request.state, "admin_object"),
     )
     try:
-        return await access.employee(id, write=data, actor=admin.policy.actor)
+        return await access.employee(id, write=data, actor=admin.actor)
     except (
         TargetNotFound,
         ModelAccessConflict,
